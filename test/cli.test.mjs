@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'n
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { cert } from './fixtures/mixed.mjs';
+import { content, pdfLike, pdfPrefix } from './fixtures/encoded.mjs';
 import { examples } from './fixtures/unknown.mjs';
 
 const run = (args,input,cwd)=>spawnSync(process.execPath,[resolve('dist/cli.js'),...args],{input,cwd,encoding:'utf8'});
@@ -15,6 +16,33 @@ const temporary = t => {
   return dir;
 };
 const sample=Buffer.from('aabb3006020101020103ff300302017f','hex');
+
+test('discovery levels report source positions and extract decoded TLVs without collisions', t=>{
+  const dir=temporary(t);
+  const options=['scan','-','--profile','pki','--min-confidence','medium'];
+  const r=run([...options,'--extract-dir','out'],pdfLike,dir);
+  assert.equal(r.status,0,r.stderr);
+  const result=events(r);
+  assert.equal(result.at(-1).discovery.level,'standard');
+  assert.equal(result.at(-1).bytesRead,String(pdfLike.length));
+  const f=result.find(e=>e.finding?.decoded?.start==='0').finding;
+  assert.equal(f.start,String(pdfPrefix.length));
+  assert.equal(f.decoded.encoding,'hex');
+  assert.deepEqual(readFileSync(join(dir,'out','0-'+f.start+'-'+f.end+'-hex.der')),content);
+  assert.doesNotMatch(r.stdout,/"bytes":|302306092a864886/i);
+  const fast=events(run([...options,'--level','fast'],pdfLike,dir));
+  assert.equal(fast.at(-1).discovery.hits,'0');
+  const wrapped=Buffer.from(Buffer.concat([Buffer.of(0x99),cert]).toString('base64'));
+  const deep=events(run([...options,'--level','deep','--extract-dir','out'],wrapped,dir));
+  const certHit=deep.find(e=>e.finding?.candidates[0]?.name==='PKI.Certificate').finding;
+  assert.equal(certHit.decoded.start,'1');
+  assert.deepEqual(readFileSync(join(dir,'out','0-1-'+wrapped.length+'-base64.der')),cert);
+  const ids=new Set(deep.filter(e=>e.kind==='hit').map(e=>e.finding.id));
+  assert.ok(deep.some(e=>e.kind==='relation'));
+  for (const e of deep.filter(e=>e.kind==='relation')) assert.ok(ids.has(e.parentId)&&ids.has(e.childId));
+  assert.equal(run(['scan','-','--level','raw'],sample,dir).status,2);
+  assert.equal(run(['scan','-','--max-element-bytes','16'],pdfLike,dir).status,3);
+});
 
 test('binary stdin, file paths with spaces, CRLF schema, summary and no accidental output files', t=>{
   const dir = temporary(t);

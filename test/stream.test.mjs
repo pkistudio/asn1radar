@@ -80,6 +80,7 @@ test('relations require verified TLV children, including equal end offsets', () 
   assert.deepEqual(relations('30053003020101'),[{kind:'relation',parentId:'0:0:7:complete',childId:'0:2:7:complete',path:'$[0]'}]);
   assert.equal(relations('300730030201010500').length,1);
   assert.equal(relations('300704053003020101').length,0);
+  assert.deepEqual(relations('3007a0053003020101'),[{kind:'relation',parentId:'0:0:9:complete',childId:'0:4:9:complete',path:'$[0][0]'}]);
 });
 
 test('malformed, limited and header-filtered data remain distinguishable', () => {

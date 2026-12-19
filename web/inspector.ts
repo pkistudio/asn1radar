@@ -1,6 +1,6 @@
-import { decodeOid, OIDS, readElement, tagName, valueBytes } from '../src/index.js';
+import { decodeFinding, decodeOid, OIDS, readElement, tagName, valueBytes } from '../src/index.js';
 import type { Evidence, Finding, TlvNode } from '../src/index.js';
-import { action, confidence, el, esc, icon, japanese, offset, pretty, t, typeMark, typeName } from './ui.js';
+import { action, confidence, el, esc, icon, japanese, lengthOf, offset, origin, pretty, t, typeMark, typeName } from './ui.js';
 
 const hex = (b:number) => b.toString(16).padStart(2,'0').toUpperCase();
 export const hexText = (bytes:Uint8Array) => {
@@ -28,6 +28,9 @@ export function explain(code: string) {
     LIMIT_SIZE:['候補サイズの上限','Element size limit'], LIMIT_TYPES:['照合する型数の上限','Type limit'],
     LIMIT_PENDING:['同時候補数の上限','Pending candidate limit'], LIMIT_NODES:['要素数の上限','Node limit'],
     LIMIT_WORK:['処理量の上限','Work limit'], LIMIT_DEPTH:['階層の上限','Nesting limit'],
+    LIMIT_TEXT_SIZE:['HEX・Base64 の文字列ごとのサイズ上限','Encoded field size limit'],
+    LIMIT_TEXT_FIELDS:['デコード対象の件数上限','Encoded field count limit'],
+    LIMIT_TEXT_TOTAL:['デコード総量の上限','Total decoded byte limit'],
   };
   return messages[code] ? t(...messages[code]):code;
 }
@@ -127,9 +130,16 @@ export class Inspector {
     this.hexMode=hexMode;
     this.render();
   }
-  file() {
+  async bytes() {
+    if (this.data) return this.data;
     const f=this.active!;
-    return this.blob.slice(Number(f.start),Number(f.end));
+    const source=this.blob.slice(Number(f.start),Number(f.end));
+    return decodeFinding(new Uint8Array(await source.arrayBuffer()),f);
+  }
+  async file() {
+    const f=this.active!;
+    if (!f.decoded) return this.blob.slice(Number(f.start),Number(f.end));
+    return new Blob([new Uint8Array(await this.bytes())]);
   }
   private render() {
     const f=this.active;
@@ -145,12 +155,16 @@ export class Inspector {
     const title=f.candidates.length>1?'<select id="candidate" aria-label="'+t('候補の型','Candidate type')+'">'+options+'</select>':
       '<h2 title="'+esc(c?.name??typeName(f))+'">'+esc(typeName(f))+'</h2>';
     const tabs=[['evidence',t('判定根拠','Evidence')],['tree',t('構造ツリー','Structure')],['hex',t('16進表示','Hex view')]] as const;
+    const range=(r:{start:bigint;end:bigint})=>'['+offset(r.start,this.hexMode)+', '+offset(r.end,this.hexMode)+')';
+    const source = f.decoded ?
+      '<div class="sub source-range"><b>'+origin(f)+'</b>'+t('入力','Input')+' <span class="mono">'+range(f)+'</span></div>'+
+      '<div class="sub decoded-range">'+t('デコード後','Decoded')+' <span class="mono">'+range(f.decoded)+' · '+pretty(lengthOf(f))+' B</span></div>' :
+      '<div class="sub mono">'+range(f)+' <span>·</span> '+pretty(lengthOf(f))+' B</div>';
     pane.innerHTML='<div class="detail-title">'+typeMark(f,true)+'<div class="detail-name"><div>'+title+
-      (f.candidates.length||f.status==='partial'?confidence(f,this.choice):'')+'</div><div class="sub mono">['+
-      offset(f.start,this.hexMode)+', '+offset(f.end,this.hexMode)+') <span>·</span> '+pretty(f.end-f.start)+' B</div></div>'+
+      (f.candidates.length||f.status==='partial'?confidence(f,this.choice):'')+'</div>'+source+'</div>'+
       '<div class="detail-actions">'+action('focus','target',t('マップで拡大','Zoom to finding'))+
       action('copy','copy',t('16進数をコピー','Copy hex'))+
-      action('extract','download',f.status==='complete'?t('選択範囲を保存','Save selected bytes'):t('部分一致は抽出できません','Partial ranges cannot be extracted'),
+      action('extract','download',f.status==='complete'?(f.decoded?t('デコードした範囲を保存','Save decoded bytes'):t('選択範囲を保存','Save selected bytes')):t('部分一致は抽出できません','Partial ranges cannot be extracted'),
         'icon','',f.status==='partial'?'disabled':'')+'</div></div>'+
       '<div class="tabs">'+tabs.map(([id,title])=>'<button data-action="tab-'+id+'" aria-pressed="'+(this.tab===id)+'">'+icon(id,16)+title+'</button>').join('')+
       '</div><div class="detail-body" id="detail-body" tabindex="0"></div>';
@@ -164,9 +178,9 @@ export class Inspector {
       this.inspect(f,this.data);
     } else {
       el('detail-body').textContent=t('読み込み中…','Reading…');
-      void this.file().arrayBuffer().then(bytes=>{
+      void this.bytes().then(bytes=>{
         if (revision!==this.revision || !el('detail-body')) return;
-        this.data=new Uint8Array(bytes);
+        this.data=bytes;
         this.inspect(f,this.data);
       }).catch(()=>{
         if (revision===this.revision && el('detail-body')) el('detail-body').textContent=t('ファイルを読み取れません。','Unable to read this file.');
@@ -192,16 +206,18 @@ export class Inspector {
       return order(a)-order(b);
     });
     const items=ordered.map(e=>row(describe(e),e.path==='$' ? candidate.name : e.path,e.result??'pass')).join('');
+    const expected=(f.decoded ?? f).expectedEnd;
     el('detail-body').innerHTML=head+notes+'<ul class="evidence">'+(items ||
       (f.status==='complete'?row(explain('TLV_BOUNDARIES_OK'),'$','pass'):'')+
       row(t('一致する型を特定できません','No type has been identified'),t('スキャン設定で定義を追加できます','Add definitions in scan settings'),'unknown'))+
-      '</ul>'+(f.expectedEnd!==undefined?'<p>'+t('想定終端','Expected end')+' '+offset(f.expectedEnd,this.hexMode)+'</p>':'');
+      '</ul>'+(expected!==undefined?'<p>'+t('想定終端','Expected end')+' '+offset(expected,this.hexMode)+'</p>':'');
   }
   private inspect(f: Finding,bytes:Uint8Array) {
     const body=el('detail-body');
+    const base=(f.decoded ?? f).start;
     if (this.tab==='tree') {
       const parsed=readElement(bytes,{mode:f.mode,limits:{maxElementBytes:Math.max(bytes.length,2)}});
-      body.innerHTML=parsed.status==='complete'?'<div class="nodes">'+structure(parsed.node,bytes,f.start,this.hexMode)+'</div>':
+      body.innerHTML=parsed.status==='complete'?'<div class="nodes">'+structure(parsed.node,bytes,base,this.hexMode)+'</div>':
         '<p>'+t('構造が未完です。16進表示で受信範囲を確認してください。','Incomplete structure. Use the hex view for the observed bytes.')+'</p>';
       return;
     }
@@ -215,7 +231,7 @@ export class Inspector {
       const row=bytes.subarray(i,i+cols);
       const values=[...row].map((b,j)=>this.highlight===i+j?'<mark>'+hex(b)+'</mark>':hex(b));
       const ascii=[...row].map(b=>b>=32&&b<=126?String.fromCharCode(b):'·').join('');
-      rows.push('<div><span>'+offset(f.start+BigInt(i),this.hexMode)+'</span> '+values.join(' ')+
+      rows.push('<div><span>'+offset(base+BigInt(i),this.hexMode)+'</span> '+values.join(' ')+
         '   '.repeat(cols-row.length)+'  <i>'+esc(ascii)+'</i></div>');
     }
     body.innerHTML=(bytes.length>pageBytes?'<div class="hex-pages">'+

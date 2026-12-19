@@ -1,4 +1,4 @@
-import { compileSchema, createScanner, infer } from '../src/index.js';
+import { compileSchema, discoverStream, infer } from '../src/index.js';
 import type { Diagnostic, Finding, Input, Relation, ScanEvent, ScanOptions, Summary } from '../src/index.js';
 import type { Job, Reply } from './protocol.js';
 
@@ -34,7 +34,6 @@ async function run({action,blob,options}: Job) {
     port.postMessage({kind:'proposal',proposal});
     return;
   }
-  const scanner = createScanner(settings);
   const findings: Finding[] = [], relations: Relation[] = [];
   const diagnostics = new Map<string,Diagnostic>();
   const kept = new Set<string>();
@@ -55,7 +54,11 @@ async function run({action,blob,options}: Job) {
         break;
       case 'diagnostic': {
         const old = diagnostics.get(event.code);
-        if (old) { old.count += event.count; old.at.end = event.at.end; }
+        if (old) {
+          old.count += event.count;
+          if (event.at.start < old.at.start) old.at.start = event.at.start;
+          if (event.at.end > old.at.end) old.at.end = event.at.end;
+        }
         else diagnostics.set(event.code,event);
         break;
       }
@@ -64,19 +67,21 @@ async function run({action,blob,options}: Job) {
   }
   const samples = new Uint8Array(Math.min(MAX_SAMPLES,blob.size));
   let offset = 0, sample = 0;
-  for await (const chunk of chunks()) {
-    if (chunk.kind !== 'bytes') continue;
-    const {bytes} = chunk;
-    const end = offset + bytes.length;
-    while (sample<samples.length) {
-      const pos = Math.floor(sample * blob.size / samples.length);
-      if (pos >= end) break;
-      samples[sample++] = bytes[pos - offset];
+  async function* sampled(): AsyncGenerator<Input> {
+    for await (const chunk of chunks()) {
+      if (chunk.kind !== 'bytes') continue;
+      const {bytes} = chunk;
+      const end = offset + bytes.length;
+      while (sample<samples.length) {
+        const pos = Math.floor(sample * blob.size / samples.length);
+        if (pos >= end) break;
+        samples[sample++] = bytes[pos - offset];
+      }
+      offset = end;
+      yield chunk;
     }
-    for (const event of scanner.push(bytes)) receive(event);
-    offset = end;
   }
-  for (const event of scanner.finish()) receive(event);
+  for await (const event of discoverStream(sampled(),{...settings,level:options.level})) receive(event);
   if (!summary) throw new Error('Missing scan summary');
   findings.sort((a,b)=>Number(a.start-b.start) || Number(b.end-a.end));
   port.postMessage({kind:'report',report:{findings,relations,summary,diagnostics:[...diagnostics.values()],

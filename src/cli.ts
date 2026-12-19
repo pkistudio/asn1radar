@@ -3,8 +3,8 @@ import { createReadStream } from 'node:fs';
 import { mkdir, open, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { compileSchema, configError, DEFAULT_LIMITS, infer, jsonReplacer, RadarError, scanStream, settings } from './index.js';
-import type { Confidence, InferenceSource, Input, Limits, Mode, Roots, ScanOptions, Source } from './index.js';
+import { compileSchema, configError, DEFAULT_LIMITS, discoverStream, infer, jsonReplacer, RadarError, settings } from './index.js';
+import type { Confidence, InferenceSource, Input, Limits, Mode, Roots, ScanLevel, ScanOptions, Source } from './index.js';
 
 const help = `ASN.1 Radar · local DER / BER discovery
 
@@ -12,7 +12,10 @@ Usage
   asn1radar scan <file|-> [options]
   asn1radar infer <file|-> [more files] --out proposed.asn1 --report report.json [options]
 
-Input is raw bytes. Use - for standard input. Offsets are zero-based, end-exclusive.
+Use - for standard input. Source offsets are zero-based, end-exclusive.
+  --level fast|standard|deep    Scan raw bytes only, also check leading HEX/Base64
+                                headers (default), or search within decoded fields
+                                (scan only). Extraction returns decoded TLV bytes.
   --mode der|ber                DER by default
   --roots containers|sequence|schema|all
                                 SEQUENCE and SET by default
@@ -77,7 +80,7 @@ function args() {
     return parseArgs({
       allowPositionals:true, strict:true,
       options:{
-        help:{type:'boolean',short:'h'}, mode:{type:'string'},roots:{type:'string'},format:{type:'string'},
+        help:{type:'boolean',short:'h'}, mode:{type:'string'},roots:{type:'string'},format:{type:'string'},level:{type:'string'},
         profile:{type:'string'}, schema:{type:'string',multiple:true}, partials:{type:'boolean'},
         'min-confidence':{type:'string'}, 'extract-dir':{type:'string'}, out:{type:'string'}, report:{type:'string'},
         ...Object.fromEntries(Object.keys(numeric).map(k=>[k,{type:'string' as const}])),
@@ -93,6 +96,8 @@ async function main() {
   if (v.format && v.format !== 'ndjson') configError('Only ndjson is supported');
   if (v.profile && v.profile !== 'pki') configError('Only the pki profile is supported');
   if (v.roots && !['containers','all','sequence','schema'].includes(v.roots)) configError('Invalid roots');
+  if (v.level !== undefined && (command !== 'scan' || !['fast','standard','deep'].includes(v.level)))
+    configError('--level fast|standard|deep applies only to scan');
   const min = v['min-confidence'] as Confidence | undefined;
   if (min !== undefined && !Object.hasOwn(levels,min)) configError('Invalid confidence');
   const limits: Partial<Limits> = {};
@@ -126,20 +131,29 @@ async function main() {
   }
   let code = 0, emitted = 0n;
   const visible = new Map<string,bigint>();
+  const decoded = new Map<string,bigint>();
+  let field: bigint | undefined;
   const span = BigInt(limits.maxElementBytes ?? DEFAULT_LIMITS.maxElementBytes);
-  for await (const event of scanStream(chunks(files[0]),options)) {
+  for await (const event of discoverStream(chunks(files[0]),{...options,level:v.level as ScanLevel})) {
     if (event.kind === 'hit') {
       const f = event.finding;
       if (min) {
-        for (const [id,end] of visible) {
-          if (end > f.end-span) break;
-          visible.delete(id);
+        if (f.decoded && field !== f.decoded.fieldStart) {
+          decoded.clear();
+          field = f.decoded.fieldStart;
+        }
+        const index = f.decoded ? decoded : visible;
+        const currentEnd = f.decoded?.end ?? f.end;
+        for (const [id,end] of index) {
+          if (end > currentEnd-span) break;
+          index.delete(id);
         }
         if (!f.candidates.some(c=>levels[c.confidence] >= levels[min])) continue;
-        visible.set(f.id,f.end);
+        index.set(f.id,currentEnd);
       }
       if (dir && event.bytes && f.status === 'complete') {
-        const filename = [f.segment,f.start,f.end].join('-') + (f.der === 'nonDer' || f.mode === 'ber' && f.der !== 'validated' ? '.ber' : '.der');
+        const filename = [f.segment,f.start,f.end,f.decoded?.encoding].filter(x=>x!==undefined).join('-') +
+          (f.der === 'nonDer' || f.mode === 'ber' && f.der !== 'validated' ? '.ber' : '.der');
         await writeFile(join(dir,filename),event.bytes,{flag:'wx'});
       }
       emitted++;
@@ -147,7 +161,8 @@ async function main() {
     } else if (event.kind === 'summary') {
       if (event.coverage === 'limited') code=3;
       await emit({...event,emitted});
-    } else if (event.kind !== 'relation' || !min || visible.has(event.parentId) && visible.has(event.childId)) {
+    } else if (event.kind !== 'relation' || !min || visible.has(event.parentId) && visible.has(event.childId) ||
+               decoded.has(event.parentId) && decoded.has(event.childId)) {
       await emit(event);
     }
   }

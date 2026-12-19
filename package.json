@@ -1,6 +1,6 @@
 {
   "name": "@pkistudio/asn1radar",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Discover, identify and inspect ASN.1 DER and BER structures in arbitrary binary streams, locally.",
   "private": true,
   "type": "module",

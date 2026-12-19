@@ -5,6 +5,8 @@ export { readElement, valueBytes } from './tlv/reader.js';
 export type { TlvNode, ReadResult } from './tlv/reader.js';
 export { decodeOid } from './tlv/primitive.js';
 export { scan, createScanner, scanStream } from './scan/scanner.js';
+export { discoverStream } from './scan/discover.js';
+export { decodeFinding } from './scan/fields.js';
 export { compileSchema } from './schema/compile.js';
 export type { SchemaOptions } from './schema/compile.js';
 export { OIDS, OID_REVISION } from './semantic/profile.js';

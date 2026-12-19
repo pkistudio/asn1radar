@@ -1,6 +1,6 @@
 import type { InferenceResult, Source } from '../src/index.js';
 import type { Preferences, ScanReport } from './protocol.js';
-import { action, el, esc, icon, pretty, t } from './ui.js';
+import { action, el, esc, icon, levels, pretty, size, t } from './ui.js';
 import { explain } from './inspector.js';
 import { sampleSchema } from './data.js';
 
@@ -28,10 +28,12 @@ const checkbox=(id:string,value:boolean,title:string,sub:string)=>
 export function paste() {
   modal(t('データを貼り付け','Paste data'),
     '<label class="field">'+t('形式','Format')+'<select id="encoding"><option value="auto">'+t('自動判別','Auto-detect')+
-    '</option><option>HEX</option><option>PEM</option><option>Base64</option></select></label>'+
+    '</option><option>HEX</option><option>PEM</option><option>Base64</option><option value="UTF-8">'+
+      t('混在テキスト（UTF-8）','Mixed text (UTF-8)')+'</option></select></label>'+
     '<label class="field">'+t('入力データ','Input data')+
     '<textarea id="text-input" spellcheck="false" rows="8" autofocus placeholder="AA BB 30 06 02 01 01 02 01 03 FF 30 03 02 01 7F"></textarea></label>'+
-    '<p class="muted">'+t('位置はデコード後のバイト列を基準に表示します。複数の PEM ブロックは連結します。','Offsets refer to decoded bytes. Multiple PEM blocks are concatenated.')+'</p>',
+    '<p class="muted">'+t('HEX・PEM・Base64 はデコードしてから探索します。ログなどに含まれる文字列を探すには「混在テキスト」を選びます。',
+      'HEX, PEM and Base64 are decoded before scanning. Choose Mixed text to search for encoded fields in logs or other text.')+'</p>',
     cancel()+button('scan-text',icon('play',16)+t('スキャン','Scan'),true));
 }
 
@@ -53,6 +55,9 @@ export function settingsDialog(options: Preferences) {
   const field = (label:string,id:string,content:string) =>
     '<label class="field">'+label+'<select id="'+id+'">'+content+'</select></label>';
   modal(t('スキャン設定','Scan settings'),
+    '<fieldset class="level-settings"><legend>'+t('探索レベル','Scan level')+'</legend>'+
+    levels().map(([id,label,hint])=>'<label><input type="radio" name="level" value="'+id+'" '+(id===options.level?'checked':'')+'>'+
+      '<b>'+label+'</b><span>'+hint+'</span></label>').join('')+'</fieldset>'+
     '<div class="field-pair">'+field(t('探索する開始タグ','Root tags'),'roots',choices.map(([k,v])=>
       '<option value="'+k+'" '+(k===options.roots?'selected':'')+'>'+v+'</option>').join(''))+
       field(t('候補ごとの最大サイズ','Max size per finding'),'limit',[65536,1048576,4194304,16777216].map(n=>
@@ -95,7 +100,8 @@ export function insertSource(s:Source=sampleSchema()) {
   if (area) showSources(area,[...sourceList(area),s]);
 }
 export function readOptions(mode: Preferences['mode']): Preferences {
-  return { mode, profile:el<HTMLInputElement>('profile').checked, partials:el<HTMLInputElement>('partials').checked,
+  const level=dialog().querySelector<HTMLInputElement>('input[name=level]:checked')!.value as Preferences['level'];
+  return { mode, level, profile:el<HTMLInputElement>('profile').checked, partials:el<HTMLInputElement>('partials').checked,
     roots:el<HTMLSelectElement>('roots').value as Preferences['roots'],
     maxElementBytes:Number(el<HTMLSelectElement>('limit').value),
     sources:sourceList(el<HTMLTextAreaElement>('schema-text')) };
@@ -122,6 +128,7 @@ export function errorText(error:unknown) {
 export function help(report?:ScanReport) {
   const q=(title:string,text:string)=>'<h3>'+title+'</h3><p>'+text+'</p>';
   const s=report?.summary;
+  const d=s?.discovery;
   const stats=s?'<div class="stats">'+[
     [t('入力バイト数','Bytes read'),pretty(s.bytesRead)],
     [t('開始候補','Starts examined'),pretty(s.metrics.examined)],
@@ -129,6 +136,13 @@ export function help(report?:ScanReport) {
     [t('未完の候補','Unfinished'),pretty(s.unfinished)],
     [t('上限による脱落','Dropped'),pretty(s.dropped)],
     [t('画面での省略','Omitted from view'),pretty(report!.omitted)],
+    ...(d?[
+      [t('探索レベル','Scan level'),levels().find(([id])=>id===d.level)![1]],
+      [t('再走査した文字列','Rescanned fields'),'HEX '+pretty(d.fields.hex)+' · Base64 '+pretty(d.fields.base64)],
+      [t('デコード量','Decoded bytes'),size(d.decodedBytes)],
+      [t('文字列内の検出','Findings in text'),pretty(d.hits+d.partials)],
+      [t('上限で除外した文字列','Skipped fields'),pretty(d.skipped)],
+    ]:[]),
   ].map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('')+'</div>'+
     report!.diagnostics.map(d=>'<p>'+explain(d.code)+' · '+d.count+'</p>').join(''):'';
   modal(t('ASN.1 Radar の使い方','Using ASN.1 Radar'),
@@ -138,15 +152,19 @@ export function help(report?:ScanReport) {
     '<div class="help">'+q(t('1. データを開く','1. Open data'),
       t('ファイルを選ぶかドロップすると自動で走査します。16 進数、PEM、Base64 は「貼り付け」から入力できます。DER は正規形式を、BER は不定長や構成型文字列も探索します。',
         'Open or drop a binary file to start scanning. Paste hexadecimal, PEM or Base64 text. Choose BER to include indefinite lengths and constructed strings.'))+
+    q(t('探索レベル','Scan levels'),levels().map(([,name,hint])=>'<b>'+name+'</b>　'+hint).join('<br>'))+
     q(t('2. 位置と構造を調べる','2. Inspect the byte map'),
       t('棒の高さは各位置のバイト値です。大きな入力では一定間隔で抜き出して表示します。色の付いた範囲を選び、ドラッグで拡大、ダブルクリックで全体表示に戻せます。位置は 0 始まりで、終端を含みません。',
         'Bar height shows the byte value at each sampled offset. Select a colored range, drag to zoom, or double-click to reset. Ranges are zero-based and exclude the end offset.'))+
+    q(t('HEX・Base64 の位置','HEX and Base64 offsets'),
+      t('マップと一覧の開始位置は入力上の位置です。バイト長、ツリー、16進表示、コピーと保存はデコード後の範囲を使います。単独形式の貼り付けと PEM 専用ファイルは先にデコードします。',
+        'Map and list offsets refer to the input. Lengths, tree, hex view, copy and extraction use decoded bytes. Pasted encodings and PEM-only files are decoded before scanning.'))+
     q(t('3. 判定根拠を確認する','3. Review the evidence'),
       t('スコアは候補の順位用です。構造 45 点、型と制約 25 点、識別子 15 点、項目間の関係 15 点で、確率ではありません。署名や証明書の信頼性、有効性は検証しません。完全な範囲は保存して DerEditor で開けます。',
         'Scores rank candidates using structure (45), constraints (25), identifiers (15) and cross-field checks (15). They are not probabilities. No signature, trust or current validity check is performed. Save a complete range to inspect it in DerEditor.'))+
     q(t('4. 未知の形式を調べる','4. Investigate unknown types'),
-      t('「定義を推測」は異なる標本が 10 件以上ある場合に候補を作ります。提案の内容を確認してから明示的に追加してください。',
-        'Infer schema compares at least ten distinct samples. Review the proposal before explicitly adding it to your definitions.'))+
+      t('「定義を推測」は入力バイト列の異なる標本が 10 件以上ある場合に候補を作ります。埋め込み文字列の中身は推測の対象外です。提案は確認してから追加してください。',
+        'Infer schema compares at least ten distinct binary samples. Embedded text is excluded from inference. Review the proposal before adding it.'))+
     (stats?'<h3>'+t('今回の走査','Current scan')+'</h3>'+stats:'')+
     '<details><summary>'+t('バージョンとライセンス','Version and licenses')+'</summary><p>ASN.1 Radar v'+__VERSION__+
     '</p><pre>'+esc(el<HTMLTemplateElement>('licenses').content.textContent)+'</pre></details></div>',

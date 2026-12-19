@@ -1,4 +1,4 @@
-# ASN.1 Radar v0.1.0 の実装範囲と試験
+# ASN.1 Radar v0.2.0 の実装範囲と試験
 
 2026 年 12 月 20 日（日本時間）　[操作ガイド](guide.ja.md) · [ビルドと API](../README.md) · [自動試験の履歴](https://github.com/pkistudio/asn1radar/actions/workflows/pages.yml)
 
@@ -16,6 +16,21 @@
 
 [Web 版](../web/) はコアを専用の Web Worker で実行します。初期画面は人工データです。ブラウザからの操作を主用途とし、ローカルで同じコアを使える CLI と API も同梱しました。配布物は単一の HTML です。
 
+## v0.2.0 の文字列探索
+
+[ストリーム探索](../src/scan/discover.ts)は Fast ですべての入力バイトを調べます。Standard（既定）は [HEX・Base64 の候補](../src/scan/fields.ts)の先頭タグと長さを確認してから、その内容も走査します。Deep は先頭の一致を要求しません。各候補のデコード後のバイト列を個別に走査し、元の入力上の範囲と結び付けます。生バイトと文字列の ID を分け、親子関係を文字列の境界で区切ります。
+
+[分割・位置・抽出の試験](../test/discovery.test.mjs)では 1 バイト分割、64 KiB 境界、前置・後続バイト、改行、BER、欠損、長さ上限、Base64 の全ビット境界を扱います。[ブラウザ試験](../test/browser/radar.spec.mjs)では人工的な PDF 断片のゼロ埋めを除く保存、モード切り替え、レポート、埋め込み形式の絞り込みを確認します。
+
+テスト用の自己署名証明書を使って作成した署名済み PDF 2 件を Chromium で開き、事前に取り出した CMS と保存ファイルをバイト単位で比較しました。範囲は 0 始まり、終端を含まず、PDF 上の HEX のうち CMS に対応する部分です。
+
+| PDF の SubFilter | ファイル長 | 入力上の範囲 | デコード後の長さ | signedData の件数 Fast / Standard / Deep |
+| --- | ---: | --- | ---: | ---: |
+| adbe.pkcs7.detached | 77,720 B | `[72238,75482)` | 1,622 B | 0 / 1 / 1 |
+| ETSI.CAdES.detached | 77,579 B | `[72331,75419)` | 1,544 B | 0 / 1 / 1 |
+
+いずれも Standard と Deep で比較対象に一致しました。実際の PDF を使った確認はリリース時の手元の試験です。リポジトリには署名鍵やこの PDF を含めていません。判定は ContentInfo の構造と内容種別の OID に基づきます。PDF 自体の解析や署名の正当性の判定には対応していません。
+
 ## 判定を読む際の注意
 
 - `structural` は TLV 境界と対応する値規則を確認できた状態です。`validated` は照合対象の対応済み規則を確認できた状態です。一般の ASN.1 やすべての DER 制約に対する完全な適合性を保証するものではありません。
@@ -31,6 +46,8 @@
 
 画面では最大 10,000 件、型候補と判定根拠の合計 60,000 項目を保持します。省略した結果はブラウザから保存するレポートにも含まれません。推測は最大 1,024 グループ、各 64 標本、子 64 個、保留 4,096 件です。コアが元バイトをイベントに含めるのは `includeBytes` が有効なときだけです。
 
+文字列のサイズはデコード後の長さで測り、候補の最大サイズと 16 MiB の小さい方までです。空白を含めた入力上の幅はこの上限の 8 倍までです。再走査は 4,096 文字列、合計 32 MiB までで、除外時に `LIMIT_TEXT_SIZE`、`LIMIT_TEXT_FIELDS`、`LIMIT_TEXT_TOTAL` を報告します。集計の `bytesRead` は元の入力のバイト数です。`peakBufferBytes` と `peakPending` は個々の ASN.1 スキャナーの最大値で、文字列のバッファや対応表を含む全メモリ量ではありません。
+
 ```sh
 npm ci
 npm run verify
@@ -41,11 +58,12 @@ npm run bench
 npm run bench:long
 ```
 
-- Node.js 24、TypeScript strict、コアと CLI 54 試験。固定シード変異、1 バイトずつの入力、分割位置による出力の相違、上限、再読込、抽出先の既存ファイル保護を含みます。
-- Chromium 上の画面 14 試験と [単体 HTML の直接起動](../test/browser/standalone.spec.mjs) 1 試験。Pages のサブパス、接続切断後の操作、CSP、ストレージ、DerEditor Core での再読込、日英の画面幅 320〜1440 px、キーボードと axe の自動検査を含みます。直接起動には `file:` を許可する環境が必要です。
+- Node.js 24、TypeScript strict、コアと CLI 62 試験。固定シード変異、1 バイトずつの入力、分割位置による出力の相違、上限、再読込、抽出先の既存ファイル保護を含みます。
+- Chromium 上の画面 17 試験と [単体 HTML の直接起動](../test/browser/standalone.spec.mjs) 1 試験。Pages のサブパス、接続切断後の操作、CSP、ストレージ、DerEditor Core での再読込、日英の画面幅 320〜1440 px、キーボードと axe の自動検査を含みます。直接起動には `file:` を許可する環境が必要です。
 - [任意の相互運用試験](../scripts/test-roots.mjs) は Node.js v24.22.3 付属の公開ルート証明書 118 件を使用しました。118 件すべてで Certificate と SubjectPublicKeyInfo の両方の検出バイトが Node.js の X509Certificate と一致しました。Certificate の確信度は高 110、中 1、低 7 件でした。実行環境の Node.js により証明書の集合は変わります。
+- 同じ 118 件を HEX・改行付き Base64 に変換し、Standard の先頭検出と Deep の前置データ付き検出を調べました。証明書と公開鍵情報について合計 944 回の抽出比較すべてで元のバイト列に一致しました。
 
-## 測定例
+## 生バイト探索の測定例（v0.1.0）
 
 Linux x64、Intel Xeon Platinum 8573C、Node.js v24.22.3 での単一実行です。[試料生成器](../test/fixtures/mixed.mjs) と [測定処理](../bench/run.mjs) から再現できます。[NDJSON 形式の記録](benchmark.ndjson) は入力サイズ、探索数、型別の正解数・適合率・再現率・上位一致率、診断とメモリの観測値を含みます。
 

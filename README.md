@@ -2,18 +2,30 @@
 
 [ブラウザで開く / Open ASN.1 Radar](https://pkistudio.github.io/asn1radar/) · [操作ガイド](docs/guide.ja.md) · [実装範囲と試験](docs/progress.md)
 
-ASN.1 Radar は、バイナリのどの位置から始まるか分からない DER・BER 構造を探す PKI Studio ファミリーのツールです。候補のバイト範囲、型、判定の根拠、曖昧さを確認し、選んだ範囲を元のバイト列のまま保存できます。
+ASN.1 Radar は、バイナリや埋め込まれた HEX・Base64 から DER・BER 構造を探す PKI Studio ファミリーのツールです。候補の位置、型、判定の根拠、曖昧さを確認し、デコード済みの ASN.1 を再符号化せずに保存できます。
 
-A browser-based scanner for DER and BER structures anywhere in a binary stream. Inspect a byte map, structural relationships, candidate types, evidence and hex bytes. The Japanese and English UI, fonts and worker are bundled into a single HTML file. Documents and definitions are processed locally. Identification does not verify signatures, certification paths, validity or revocation.
+A local DER and BER scanner. Choose **Fast** for raw bytes, **Standard** (default) to also search HEX and Base64 fields with a plausible leading ASN.1 header, or **Deep** to find structures inside decoded fields. Inspect source offsets, extracted bytes, relationships, types and evidence. The Japanese and English UI, fonts and worker are bundled into one HTML file. Identification does not verify signatures, certification paths, validity or revocation.
 
 ![人工試料で証明書と署名要求を確認する日本語画面](docs/screenshot-ja.png)
 
 ## ブラウザで使う
 
 1. [ASN.1 Radar](https://pkistudio.github.io/asn1radar/) を開くと、1 KiB の人工試料を自動で走査します。色の付いた領域か結果の行を選びます。
-2. 「ファイルを開く」またはドロップで手元のバイナリを読み込みます。「貼り付け」は HEX、PEM、Base64 に対応します。PEM と Base64 の位置はデコード後の値です。
+2. 「ファイルを開く」またはドロップで手元のファイルを読み込みます。「貼り付け」は HEX、PEM、Base64、混在テキストに対応します。
 3. 「判定根拠」「構造ツリー」「16進表示」を切り替えます。完全な候補は右側の保存ボタンで切り出し、[DerEditor](https://pkistudio.github.io/dereditor/) にファイルとして渡せます。
 4. BER 不定長は「BER」、独自の ASN.1 モジュールは「スキャン設定」から選択します。未知の構造は「定義を推測」で別途集計できます。
+
+### 探索レベル
+
+上部のボタンを切り替えると、開いている入力を再走査します。まず「サンプル」→「HEX と Base64」で試せます。
+
+| レベル | 探索範囲 | サンプルで見つかる主な構造 |
+| --- | --- | --- |
+| Fast | 生バイトのみ | 埋め込み文字列のデコードなし |
+| **Standard（既定）** | 生バイトと、先頭のタグ・長さが合う HEX・Base64 | HEX の証明書、Base64 の署名要求 |
+| Deep | 生バイトと、HEX・Base64 をデコードした中の任意の位置 | 上記に加え、先頭に別のデータが付いた公開鍵情報 |
+
+署名済み PDF は Standard で開き、`signedData` を検索します。例えば `/Contents <3082…>` にある CMS ContentInfo の保存時には、HEX をデコードし、末尾の予約領域を除いた TLV だけを取り出せます。PDF の構文、署名対象範囲、署名の正当性は検証しません。探索の上限と位置の読み方は[操作ガイド](docs/guide.ja.md)を参照してください。
 
 **プライバシー**　入力と結果はブラウザのメモリ内で処理します。ネットワーク接続を CSP の `connect-src 'none'` で制限し、外部ライブラリやフォントも実行時に取得しません。コピーやダウンロードで外部に取り出したデータは利用者側で管理してください。入力に秘密情報が含まれる場合は、信頼できる環境で配布物を確認してから使用してください。
 
@@ -39,7 +51,7 @@ npm run serve
 | `npm run verify` | 型検査、ビルド、上記試験、配布物と CSP の監査 |
 | `npm run test:browser` | ビルド済み画面を Playwright で試験。Linux のシステム Chromium または Playwright 付属 Chromium を利用 |
 | `npm run test:browser:offline` | 直接ファイルを開ける環境で、ネットワーク切断時の動作を確認 |
-| `npm run test:roots` | ビルド済みコアと Node.js に同梱された公開ルート証明書で切り出し範囲を照合 |
+| `npm run test:roots` | Node.js 同梱の公開ルート証明書を生バイト、HEX、Base64 で照合 |
 | `npm run bench` / `npm run bench:long` | 固定 1 MiB 試料の比較 / 1 GiB の連続入力試験 |
 
 CI 以外で Playwright の Chromium が必要な場合は `npx playwright install chromium` を実行します。実行パスは `CHROMIUM_PATH` でも指定できます。
@@ -51,6 +63,8 @@ node --input-type=module -e "import {writeFileSync} from 'node:fs'; writeFileSyn
 node dist/cli.js scan sample.bin --mode der --roots sequence
 node dist/cli.js scan sample.bin --schema test/fixtures/radar.asn1 --roots schema
 node dist/cli.js scan - --profile pki --min-confidence medium
+node dist/cli.js scan signed.pdf --level standard --profile pki --extract-dir cms-and-other-hits
+node dist/cli.js scan trace.txt --level deep --profile pki
 node dist/cli.js scan captures.bin --mode ber --partials --extract-dir found
 node dist/cli.js infer records.bin --out proposals.asn1 --report report.json
 node dist/cli.js --help
@@ -58,13 +72,29 @@ node dist/cli.js --help
 
 最初の試料では `[2,10)` と `[11,16)` の 2 件を検出します。定義を指定すると、前者は `RadarTest.Pair` と `RadarTest.Range` の両方に一致します。範囲は 0 始まり、終端を含みません。
 
-- CLI は生バイトを読みます。標準入力は `-` で指定します。既定は `--mode der --roots containers --format ndjson` です。Web 版では PKI 定義が初期状態で有効です。
+- CLI はファイルまたは標準入力 `-` を読みます。既定は `--level standard --mode der --roots containers --format ndjson` です。`--level fast` で生バイトだけを調べます。Web 版では PKI 定義が初期状態で有効です。CLI では `--profile pki` を付けます。
 - `--roots sequence` は SEQUENCE、`containers` は SEQUENCE と SET、`schema` は定義で開始可能なタグ、`all` はすべての開始タグを調べます。短い偶然の一致に注意してください。
 - `--schema` は繰り返し指定できます。`--profile pki` と併用できます。`--partials` は完全な子要素がある未完構造を報告します。`--extract-dir` は出力対象の完全な候補だけを抽出し、既存ファイルを上書きしません。
 - イベントは標準出力、エラーは標準エラーに出ます。終了コードは正常 0（検出なしを含む）、I/O・内部エラー 1、設定・定義エラー 2、上限による探索の欠落あり 3 です。
 - `infer` には複数ファイルを指定できます。別標本での再検査にはローカルファイルを使用してください。標準入力は再読み込みできないため未検証と記録します。定義案がなければレポートだけを書き出します。
 
 ## TypeScript / JavaScript API
+
+ブラウザと CLI の探索には `discoverStream` を使います。既定の `level` は `standard` です。既存の `scan`、`scanStream`、`createScanner` と定義推測は生バイト専用です。
+
+```js
+import { discoverStream, decodeFinding } from './dist/index.js';
+
+const bytes = new TextEncoder().encode('record="MAMCAQE="');
+for await (const event of discoverStream([{ kind: 'bytes', bytes }])) {
+  if (event.kind !== 'hit') continue;
+  const f = event.finding;
+  const source = bytes.subarray(Number(f.start), Number(f.end));
+  console.log(f.decoded?.encoding, decodeFinding(source, f)); // 30 03 02 01 01 (hex)
+}
+```
+
+文字列を含む場合、同じ入力範囲の生バイトとデコード後の構造がそれぞれ候補になります。デコード後の検出は文字列の区切りで報告されるため、入力上の位置順とは限りません。再読み込みできない入力では `includeBytes: true` で各ヒットの TLV を受け取れます。
 
 ```js
 import { compileSchema, createScanner, scan, scanStream, jsonReplacer } from './dist/index.js';
