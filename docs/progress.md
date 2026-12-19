@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 1　DER　P1-1〜5 | [識別子、長さ、境界、値の検査](../src/tlv/)。16 バイト例の検出位置は `[2,10)` と `[11,16)`。長さ 127/128、255/256 と高タグ番号を検査 | [basic](../test/basic.test.mjs)、[reader](../test/reader.test.mjs) の T01〜T18 |
 | 2　ストリーム　P2-1〜4 | [循環バッファと待機候補](../src/scan/)。ファイル、標準入力、分割入力、終了と中断、上限後の走査再開 | [stream](../test/stream.test.mjs)、[mutations](../test/mutations.test.mjs)、[cli](../test/cli.test.mjs) |
-| 3　定義照合　P3-1〜6 | [型の索引と照合](../src/schema/)。モジュール参照、制約、同点、未対応構文の診断、索引なしとの比較。Sifter との接続は任意 | [schema](../test/schema.test.mjs)、[sifter](../test/sifter.test.mjs) |
+| 3　定義照合　P3-1〜6 | [型の索引と照合](../src/schema/)。モジュール参照、制約、同点、未対応構文の診断、索引なしとの比較。ASN.1 Resolver による比較は任意 | [schema](../test/schema.test.mjs)、[resolver](../test/resolver.test.mjs) |
 | 4　型と判定根拠　P4-1〜5 | [PKI 定義と OID 辞書](../src/semantic/)。証明書、CSR、SPKI、AlgorithmIdentifier、CMS ContentInfo を識別。CLI とブラウザで元バイトを抽出 | [pki](../test/pki.test.mjs)、[cli](../test/cli.test.mjs)、[ブラウザ](../test/browser/radar.spec.mjs) |
 | 5　BER　P5-1〜5 | 不定長の入れ子、EOC 分割、構成型 OCTET STRING と BIT STRING、非最短長ほか DER との差。型依存の T15、T16 も検査 | [reader](../test/reader.test.mjs)、[schema](../test/schema.test.mjs) |
 | 6　欠損　P6-1〜5 | 既知長と未知長の欠損、末尾の未完部分、先頭が欠けた証明書内の SPKI、検査済みの子と親の関係。欠損通知は API で使用可能 | [stream](../test/stream.test.mjs)、[pki](../test/pki.test.mjs) |
@@ -39,7 +39,7 @@
 
 - `structural` は TLV 境界と対応する値規則を確認できた状態です。`validated` は照合対象の対応済み規則を確認できた状態です。一般の ASN.1 やすべての DER 制約に対する完全な適合性を保証するものではありません。
 - 照合は SEQUENCE、SET、各 OF、CHOICE、OPTIONAL、整数と真偽値の DEFAULT、EXPLICIT、IMPLICIT、ローカルの IMPORTS、整数範囲、OCTET STRING の SIZE などに対応します。ANY の未解決部分は `compatible` として扱います。再帰型、AUTOMATIC TAGS、情報オブジェクトクラス、表制約などは扱いません。
-- [比較アダプター](../src/adapters/sifter.ts) は `@pkistudio/asn1defsifter/core` 0.1.5 の公開 API を使います。この版では試料の `INTEGER (0..255)` が読み込めなかったため、通常の照合には範囲制約を検査できる独立した処理を使用しています。定義を読み込む際に外部の定義ファイルを取得しません。
+- [比較アダプター](../src/adapters/resolver.ts) は Node.js から明示的に呼び出したときだけ `@pkistudio/asn1resolver/core` 0.1.3 を使います。構造比較の得点は通常の判定に加えません。例えば署名済み PDF の CMS には構造だけで同点になる型があり、`INTEGER (0..255)` の範囲も比較時には検査されません。Radar は独自に型と制約を検査し、外部の定義ファイルを取得しません。
 - 構造 45 点、制約 25 点、識別子 15 点、フィールド間の関係 15 点で比較します。85 点以上が高、60 点以上が中、そのほかが低です。プロファイル違反があれば低、未解決・上限・10 点未満の僅差は最高でも中です。部分検出には具体的な型を付けません。点数は正解確率を表しません。
 - 未登録のアルゴリズム、RSASSA-PSS の詳細、未解決の属性や CMS 内部形式は判定を留保します。証明書拡張の中身、暗号学的な署名検証、信頼パス、失効、現時点での有効性は対象外です。抽出結果は元の符号化を保ちます。
 - 推測では異なる標本が 10 件以上ある場合に固定構造、同じ形の繰り返し、1 箇所の有無やタグ交替を比較します。名称や用途、厳密な長さ制約は推測しません。暗黙タグの基底型が分からない場合などは保留します。単一入力、標本不足、再読込不能、検査上限を記録します。定義の採用は手動です。

@@ -136,6 +136,21 @@ for await (const event of scanStream(chunks(), { schema })) console.log(event);
 
 ## 関連プロジェクト
 
-- [ASN.1 Definition Sifter](https://github.com/pkistudio/asn1defsifter) の公開 API を、任意の比較用アダプター [`createSifter`](src/adapters/sifter.ts) から利用できます。標準の走査と制約検査は独立しています。
+- [ASN.1 Resolver](https://github.com/pkistudio/asn1resolver) の公開 API を、任意の比較用アダプター [`createResolver`](src/adapters/resolver.ts) から利用できます。通常の探索と制約検査は独立しています。
 - [DerEditor](https://github.com/pkistudio/dereditor) の公開 Core API で抽出バイトを再読込する試験と、PKI Studio 共通のページアイコンを使用しています。
 - Inter と IBM Plex Mono のフォント、アイコンのライセンスは画面のヘルプに同梱しています。
+
+### Node.js で型候補を比較する
+
+`npm ci` と `npm run build:core` の後、信頼できる定義と抽出済みの DER を使って比較できます。ブラウザ、CLI、標準の API は比較用パッケージを読み込みません。
+
+```js
+import { createResolver } from '@pkistudio/asn1radar/resolver';
+const compare = createResolver({profile: 'pki'});
+const bytes = Uint8Array.of(0x30, 5, 6, 3, 0x2b, 0x65, 0x70);
+console.log(compare(bytes).map(c => [c.typeName, c.score]));
+```
+
+v0.2.2 から比較には任意依存の `@pkistudio/asn1resolver` 0.1.3 を使用します。構造に基づく比較では、制約を満たさない候補や同点の候補が返ることがあります。制約の確認には Radar の `compileSchema` を使用してください。
+
+以前の `./sifter` の関数名 `createSifter` と `toSifterNode` は互換用の別名です。新しい呼び出しでは `./resolver` の `createResolver` と `toResolverNode` を使用してください。比較エンジンが変わるため、旧版と候補の順位や点数が異なる場合があります。
