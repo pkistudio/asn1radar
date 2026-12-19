@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { cert } from './fixtures/mixed.mjs';
@@ -16,6 +16,17 @@ const temporary = t => {
   return dir;
 };
 const sample=Buffer.from('aabb3006020101020103ff300302017f','hex');
+
+test('the compiled CLI and core can identify a certificate without optional packages', t=>{
+  const dir=temporary(t);
+  cpSync('dist',join(dir,'dist'),{recursive:true});
+  cpSync('package.json',join(dir,'package.json'));
+  const r=spawnSync(process.execPath,['--no-global-search-paths','dist/cli.js','scan','-','--profile','pki'],
+    {cwd:dir,input:cert,encoding:'utf8'});
+  assert.equal(r.status,0,r.stderr);
+  const root=events(r).find(e=>e.finding?.start==='0');
+  assert.equal(root.finding.candidates[0].name,'PKI.Certificate');
+});
 
 test('discovery levels report source positions and extract decoded TLVs without collisions', t=>{
   const dir=temporary(t);
