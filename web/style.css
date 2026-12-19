@@ -470,6 +470,8 @@ input[type=checkbox]{accent-color:var(--primary);width:15px;height:15px;flex:non
   .search{max-width:86px}
   .filter{flex-basis:75px}
   .detail-actions .icon:first-child{display:none}
+  :lang(en) th:nth-child(4){width:20%}
+  :lang(en) th:nth-child(4) button{font-size:9.5px}
   .pill i{display:none}
   .pill{font-size:10px}
   .tabs{gap:13px}

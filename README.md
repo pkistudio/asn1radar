@@ -1,1 +1,106 @@
-# asn1radar
+# ASN.1 Radar
+
+[ブラウザで開く / Open ASN.1 Radar](https://pkistudio.github.io/asn1radar/) · [操作ガイド](docs/guide.ja.md) · [実装範囲と試験](docs/progress.md)
+
+ASN.1 Radar は、バイナリのどの位置から始まるか分からない DER・BER 構造を探す PKI Studio ファミリーのツールです。候補のバイト範囲、型、判定の根拠、曖昧さを確認し、選んだ範囲を元のバイト列のまま保存できます。
+
+A browser-based scanner for DER and BER structures anywhere in a binary stream. Inspect a byte map, structural relationships, candidate types, evidence and hex bytes. The Japanese and English UI, fonts and worker are bundled into a single HTML file. Documents and definitions are processed locally. Identification does not verify signatures, certification paths, validity or revocation.
+
+![人工試料で証明書と署名要求を確認する日本語画面](docs/screenshot-ja.png)
+
+## ブラウザで使う
+
+1. [ASN.1 Radar](https://pkistudio.github.io/asn1radar/) を開くと、1 KiB の人工試料を自動で走査します。色の付いた領域か結果の行を選びます。
+2. 「ファイルを開く」またはドロップで手元のバイナリを読み込みます。「貼り付け」は HEX、PEM、Base64 に対応します。PEM と Base64 の位置はデコード後の値です。
+3. 「判定根拠」「構造ツリー」「16進表示」を切り替えます。完全な候補は右側の保存ボタンで切り出し、[DerEditor](https://pkistudio.github.io/dereditor/) にファイルとして渡せます。
+4. BER 不定長は「BER」、独自の ASN.1 モジュールは「スキャン設定」から選択します。未知の構造は「定義を推測」で別途集計できます。
+
+**プライバシー**　入力と結果はブラウザのメモリ内で処理します。ネットワーク接続を CSP の `connect-src 'none'` で制限し、外部ライブラリやフォントも実行時に取得しません。コピーやダウンロードで外部に取り出したデータは利用者側で管理してください。入力に秘密情報が含まれる場合は、信頼できる環境で配布物を確認してから使用してください。
+
+**判定の範囲**　同じバイト列に複数の定義が適合する場合があります。スコアは候補を並べるための値です。署名、証明書チェーン、現在日時での有効性、失効状態は検証しません。暗号化や圧縮された内容を展開する機能はありません。
+
+## ローカルビルド
+
+Node.js 24 LTS と npm を使います。npm パッケージとしての公開は行っていません。
+
+```sh
+npm ci
+npm run verify
+npm run serve
+```
+
+[ローカル画面](http://127.0.0.1:4173/asn1radar/) または生成された `site/index.html` を開きます。HTML 単体でも使用できます。管理ポリシーで `file:` を禁止しているブラウザではローカル HTTP または Pages を利用してください。
+
+| コマンド | 用途 |
+| --- | --- |
+| `npm run check` | コアと画面の TypeScript strict 検査 |
+| `npm run build` | `dist/` の ESM・型宣言・CLI と `site/index.html` を生成 |
+| `npm test` | ビルドして API、適合試料、固定シード変異、CLI を試験 |
+| `npm run verify` | 型検査、ビルド、上記試験、配布物と CSP の監査 |
+| `npm run test:browser` | ビルド済み画面を Playwright で試験。Linux のシステム Chromium または Playwright 付属 Chromium を利用 |
+| `npm run test:browser:offline` | 直接ファイルを開ける環境で、ネットワーク切断時の動作を確認 |
+| `npm run test:roots` | ビルド済みコアと Node.js に同梱された公開ルート証明書で切り出し範囲を照合 |
+| `npm run bench` / `npm run bench:long` | 固定 1 MiB 試料の比較 / 1 GiB の連続入力試験 |
+
+CI 以外で Playwright の Chromium が必要な場合は `npx playwright install chromium` を実行します。実行パスは `CHROMIUM_PATH` でも指定できます。
+
+## CLI
+
+```sh
+node --input-type=module -e "import {writeFileSync} from 'node:fs'; writeFileSync('sample.bin', Buffer.from('aabb3006020101020103ff300302017f','hex'), {flag:'wx'})"
+node dist/cli.js scan sample.bin --mode der --roots sequence
+node dist/cli.js scan sample.bin --schema test/fixtures/radar.asn1 --roots schema
+node dist/cli.js scan - --profile pki --min-confidence medium
+node dist/cli.js scan captures.bin --mode ber --partials --extract-dir found
+node dist/cli.js infer records.bin --out proposals.asn1 --report report.json
+node dist/cli.js --help
+```
+
+最初の試料では `[2,10)` と `[11,16)` の 2 件を検出します。定義を指定すると、前者は `RadarTest.Pair` と `RadarTest.Range` の両方に一致します。範囲は 0 始まり、終端を含みません。
+
+- CLI は生バイトを読みます。標準入力は `-` で指定します。既定は `--mode der --roots containers --format ndjson` です。Web 版では PKI 定義が初期状態で有効です。
+- `--roots sequence` は SEQUENCE、`containers` は SEQUENCE と SET、`schema` は定義で開始可能なタグ、`all` はすべての開始タグを調べます。短い偶然の一致に注意してください。
+- `--schema` は繰り返し指定できます。`--profile pki` と併用できます。`--partials` は完全な子要素がある未完構造を報告します。`--extract-dir` は出力対象の完全な候補だけを抽出し、既存ファイルを上書きしません。
+- イベントは標準出力、エラーは標準エラーに出ます。終了コードは正常 0（検出なしを含む）、I/O・内部エラー 1、設定・定義エラー 2、上限による探索の欠落あり 3 です。
+- `infer` には複数ファイルを指定できます。別標本での再検査にはローカルファイルを使用してください。標準入力は再読み込みできないため未検証と記録します。定義案がなければレポートだけを書き出します。
+
+## TypeScript / JavaScript API
+
+```js
+import { compileSchema, createScanner, scan, scanStream, jsonReplacer } from './dist/index.js';
+
+const schema = compileSchema({ profile: 'pki' });
+const bytes = Uint8Array.of(0xaa, 0x30, 3, 2, 1, 9);
+for (const event of scan(bytes, { schema })) {
+  console.log(JSON.stringify(event, jsonReplacer));
+}
+
+const scanner = createScanner({ mode: 'ber', partials: true });
+for (const event of scanner.push(Uint8Array.of(48, 6, 2, 1, 1))) console.log(event);
+for (const event of scanner.gap(3n)) console.log(event);
+for (const event of scanner.push(bytes)) console.log(event);
+for (const event of scanner.finish()) console.log(event);
+
+async function* chunks() {
+  yield { kind: 'bytes', bytes };
+  yield { kind: 'gap' };
+  yield { kind: 'bytes', bytes };
+}
+for await (const event of scanStream(chunks(), { schema })) console.log(event);
+```
+
+`push`、`gap`、`finish` の返すイテレータは次の呼び出し前に最後まで消費します。中断時には走査を終了します。空チャンクと `gap(0n)` は状態を変えません。`gap(n)` は既知の欠損分だけ進み、`gap()` は新しいセグメントの位置 0 から再開します。絶対位置と集計は `bigint`、JSON では 10 進文字列です。元バイトの独立コピーが必要な場合だけ `includeBytes: true` を指定します。
+
+イベントは `hit`、`relation`、`diagnostic`、`summary` です。構造が完結した順に通知し、同じ位置で確定した場合は開始位置で並べます。未完の長い親を待たずに子を通知します。後から確認できた親子関係は `relation` に記録します。
+
+[`src/types.ts`](src/types.ts) に API の型と上限、[`docs/progress.md`](docs/progress.md) に実装の制限と試験を記載しています。
+
+## GitHub Pages
+
+[`pages.yml`](.github/workflows/pages.yml) は PR と `main` を Linux と Windows で検証します。Linux ではブラウザ、直接起動、オフラインの試験も行います。テスト済みの `site/` だけを `main` から GitHub Pages へ配信し、公開先の HTML を再取得して SHA-256 を照合します。Settings → Pages → Source は GitHub Actions を選択します。
+
+## 関連プロジェクト
+
+- [ASN.1 Definition Sifter](https://github.com/pkistudio/asn1defsifter) の公開 API を、任意の比較用アダプター [`createSifter`](src/adapters/sifter.ts) から利用できます。標準の走査と制約検査は独立しています。
+- [DerEditor](https://github.com/pkistudio/dereditor) の公開 Core API で抽出バイトを再読込する試験と、PKI Studio 共通のページアイコンを使用しています。
+- Inter と IBM Plex Mono のフォント、アイコンのライセンスは画面のヘルプに同梱しています。

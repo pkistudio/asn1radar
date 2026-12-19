@@ -35,6 +35,16 @@ export function paste() {
     cancel()+button('scan-text',icon('play',16)+t('スキャン','Scan'),true));
 }
 
+// Preserve file/line diagnostics until the combined text is manually edited.
+const imported = new WeakMap<HTMLTextAreaElement, Source[]>();
+function sourceList(area: HTMLTextAreaElement): Source[] {
+  return imported.get(area) ?? (area.value.trim() ? [{name:'local.asn1',text:area.value}] : []);
+}
+function showSources(area: HTMLTextAreaElement, sources: Source[]) {
+  area.value = sources.map(s=>s.text).join('\n\n');
+  imported.set(area,sources);
+}
+
 export function settingsDialog(options: Preferences) {
   const choices = [
     ['containers','SEQUENCE + SET'],['sequence','SEQUENCE'],
@@ -56,29 +66,39 @@ export function settingsDialog(options: Preferences) {
       '<button data-action="load-schema" class="link">'+icon('folder',15)+t('読み込む','Import')+'</button></div></div>'+
     '<input id="schema-files" type="file" accept=".asn1,.asn,.txt" multiple hidden>'+
     '<textarea id="schema-text" rows="6" spellcheck="false" placeholder="Module DEFINITIONS ::= BEGIN&#10;  Pair ::= SEQUENCE { r INTEGER, s INTEGER }&#10;END">'+
-      esc(options.sources.map(s=>s.text).join('\n\n'))+'</textarea>'+
+      '</textarea>'+
     '<p class="muted">'+t('定義はこのタブのメモリだけで使用します。読み込み先のファイルは変更しません。','Definitions stay in this tab’s memory. Original files remain unchanged.')+'</p>',
     '<button data-action="defaults" class="link">'+t('初期値に戻す','Restore defaults')+'</button><span class="spacer"></span>'+
     cancel()+button('apply',t('設定を適用','Apply settings'),true),true);
-  el<HTMLInputElement>('schema-files').onchange=async e=>{
-    const files=Array.from((e.target as HTMLInputElement).files??[]);
+  const area = el<HTMLTextAreaElement>('schema-text');
+  showSources(area,options.sources);
+  area.oninput=()=>imported.delete(area);
+  const picker=el<HTMLInputElement>('schema-files');
+  picker.onchange=async ()=>{
+    const files=Array.from(picker.files??[]);
+    picker.value='';
+    const apply=dialog().querySelector<HTMLButtonElement>('[data-action="apply"]')!;
+    apply.disabled=picker.disabled=true;
     try {
       if (files.reduce((n,f)=>n+f.size,0)>4*1048576) throw new Error('SCHEMA_TOO_LARGE');
       const sources=await Promise.all(files.map(async f=>({name:f.name,text:await f.text()})));
-      for(const s of sources) insertSource(s);
-    } catch(err) { dialogError(errorText(err)); }
+      if (area.isConnected) showSources(area,[...sourceList(area),...sources]);
+    } catch(err) {
+      if (area.isConnected) dialogError(errorText(err));
+    } finally {
+      apply.disabled=picker.disabled=false;
+    }
   };
 }
 export function insertSource(s:Source=sampleSchema()) {
   const area=el<HTMLTextAreaElement>('schema-text');
-  if (area) area.value+=(area.value.trim()?'\n\n':'')+s.text;
+  if (area) showSources(area,[...sourceList(area),s]);
 }
 export function readOptions(mode: Preferences['mode']): Preferences {
-  const text=el<HTMLTextAreaElement>('schema-text').value;
   return { mode, profile:el<HTMLInputElement>('profile').checked, partials:el<HTMLInputElement>('partials').checked,
     roots:el<HTMLSelectElement>('roots').value as Preferences['roots'],
     maxElementBytes:Number(el<HTMLSelectElement>('limit').value),
-    sources:text.trim()?[{name:'local.asn1',text}]:[] };
+    sources:sourceList(el<HTMLTextAreaElement>('schema-text')) };
 }
 
 export function dialogError(message:string) {

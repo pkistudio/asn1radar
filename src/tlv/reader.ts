@@ -61,7 +61,20 @@ export class Reader {
   constructor(public start: number, readonly mode: Mode, readonly limits: Limits, readonly build = false) {}
 
   get due() { return this.start + this.next; }
-  get isPartial() { return this.root?.constructed && this.children > 0 && !this.done; }
+  /** Reject contradictions already visible in a not-yet-complete child. */
+  isPartial(data: Bytes, available: number) {
+    if (!this.root?.constructed || !this.children || this.done) return false;
+    const p = this.primitive;
+    if (!p) return true;
+    const from = this.start + p.start;
+    const received = available - from;
+    if (p.checker && p.tag !== 28 && p.tag !== 30)
+      return !p.checker.check(p.tag, data, this.start + this.cursor, available, false);
+    if (p.tag===3 && received && data.at(from)>7) return false;
+    if ((p.tag===2 || p.tag===10) && received>=2)
+      return !checkValue(p.tag,data,from,available);
+    return true;
+  }
 
   private close(unused = 0) {
     const parent = this.stack.at(-1);
@@ -132,7 +145,15 @@ export class Reader {
       const b = data.at(start + this.cursor++);
       const error = h.read(b, mode, limits);
       if (error) return error;
-      if (!h.ready) continue;
+      if (!h.ready) {
+        if (h.hasTag && h.tagClass==='universal' && h.tagNumber===0) {
+          if (!parent?.indefinite || h.constructed || this.cursor-h.start!==1) return 'UNEXPECTED_EOC';
+        } else if (h.hasTag) {
+          const invalid = formError(h,mode);
+          if (invalid) return invalid;
+        }
+        continue;
+      }
       this.header = undefined;
       if (h.tagClass === 'universal' && h.tagNumber === 0) {
         if (!parent?.indefinite || h.constructed || h.length || this.cursor - h.start !== 2) return 'UNEXPECTED_EOC';

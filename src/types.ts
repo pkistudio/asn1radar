@@ -71,6 +71,7 @@ export type ScanEvent = Hit | Relation | Diagnostic | Summary;
 export interface CompiledSchema {
   readonly modules: readonly string[];
   acceptsStart(firstOctet: number): boolean;
+  acceptsIdentifier?(identifier: Identifier): boolean;
   resolve(tlv: Uint8Array, at: Range): TypeCandidate[];
 }
 export interface Limits {

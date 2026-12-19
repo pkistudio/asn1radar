@@ -54,6 +54,7 @@ test('IMPLICIT content rules, tags beyond 30, CHOICE and recursive sequence matc
   assert.deepEqual(names(schema,'81020001'),[]);
   assert.deepEqual(names(schema,'bf1f030c0141'),['T.Val']);
   assert.deepEqual(names(schema,'bf20030c0141'),[]);
+  assert.equal(read(schema,'bf20030c0141'),undefined);
   assert.deepEqual(names(schema,'3009810101bf1f030c0141'),['T.List']);
   assert.deepEqual(names(schema,'3006810101020101'),[]);
   assert.deepEqual(names(custom('B ::= [1] IMPLICIT BOOLEAN'),'810101'),[]);

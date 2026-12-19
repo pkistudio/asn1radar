@@ -154,7 +154,10 @@ class StreamScanner implements Scanner {
   }
 
   private advance(r: Reader): Hit | undefined {
+    const previous = r.root;
     const result = r.advance(this.ring, this.pos, this.budget);
+    if (!previous && r.root && this.config.roots === 'schema' &&
+        this.config.schema?.acceptsIdentifier?.(r.root) === false) return;
     if (result === 'needMore') this.pending.add(r);
     else if (result === 'complete') return this.hit(r);
     else if (result.startsWith('LIMIT_')) {
@@ -235,7 +238,7 @@ class StreamScanner implements Scanner {
     summary.unfinished += BigInt(pending.size);
     if (config.partials) {
       for (const r of pending.items.sort((a, b) => a.start - b.start)) {
-        if (!r.isPartial) continue;
+        if (!r.isPartial(this.ring,this.pos)) continue;
         const at = this.at(r.start);
         const finding: Finding = { ...at, id: key(at, 'partial'), mode: config.mode, status: 'partial',
           root: r.root!, der: 'unknown', candidates: [], reasons: [reason, 'COMPLETE_CHILD'] };

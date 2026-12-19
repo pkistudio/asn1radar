@@ -127,6 +127,25 @@ test('schema validation errors, file import and exact strict constraints',async(
   await expect(page.locator('.detail-name')).toContainText('Sample');
   await expect(page.locator('#rows .typename')).toHaveText(['Sample','SEQUENCE']);
 });
+test('multi-file definitions preserve source locations until edited',async({page})=>{
+  await loaded(page);
+  await act(page,'settings').click();
+  const source=(name,text)=>({name,mimeType:'text/plain',buffer:Buffer.from(text)});
+  await page.locator('#schema-files').setInputFiles([
+    source('types.asn1','Types DEFINITIONS ::= BEGIN Id ::= INTEGER END'),
+    source('records.asn1','Records DEFINITIONS ::= BEGIN\r\nIMPORTS Id FROM Types;\r\nEntry ::= SEQUENCE { id Id, value Missing } END'),
+  ]);
+  const field=page.locator('#schema-text');
+  await expect(field).toHaveValue(/Missing/);
+  await act(page,'apply').click();
+  await expect(page.locator('#dialog-error')).toContainText('records.asn1:3:');
+  await field.fill((await field.inputValue()).replace('Missing','BOOLEAN'));
+  await act(page,'apply').click();
+  await expect(page.locator('#dialog')).not.toBeVisible();
+  await expect(page.locator('#working')).toBeHidden();
+  await paste(page,'30060201070101ff','HEX');
+  await expect(page.locator('.detail-name h2')).toHaveText('Entry');
+});
 test('PEM file, Base64 text, safe value display, clearing and empty input',async({page})=>{
   await loaded(page);
   const pem=Buffer.from('-----BEGIN CERTIFICATE-----\r\n'+cert.toString('base64')+'\r\n-----END CERTIFICATE-----\r\n');

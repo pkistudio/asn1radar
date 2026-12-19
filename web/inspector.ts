@@ -113,6 +113,7 @@ export class Inspector {
   private blob = new Blob();
   private hexMode=true;
   private byteColumns=16;
+  dispose() { this.revision++; this.data=undefined; this.blob=new Blob(); this.active=undefined; }
 
   show(f:Finding|undefined,blob:Blob,hexMode:boolean) {
     if (this.active!==f || this.blob!==blob) {

@@ -1,7 +1,7 @@
 import { assessPki } from '../semantic/checks.js';
 import { pkiRoots, pkiSource } from '../semantic/profile.js';
 import { readElement } from '../tlv/reader.js';
-import { configError, DEFAULT_LIMITS } from '../types.js';
+import { CLASS_NAMES, configError, DEFAULT_LIMITS } from '../types.js';
 import type { CompiledSchema, Evidence, Source, TypeCandidate } from '../types.js';
 import { resolveChecked } from './internal.js';
 import type { CheckedSchema, MatchContext, MatchResult } from './internal.js';
@@ -49,6 +49,20 @@ export function compileSchema(options: SchemaOptions = {}): CompiledSchema {
   for (const def of available) {
     for (const b of startTags(def.type,cache)) index[b].push(def);
   }
+  const highTags = new Set<string>();
+  const visited = new Set<Pattern>();
+  let wildcard = false;
+  function rootIdentifiers(p: Pattern) {
+    if (visited.has(p)) return;
+    visited.add(p);
+    if (p.kind==='any') wildcard=true;
+    else if (p.kind==='ref') rootIdentifiers(p.target!);
+    else if (p.kind==='choice') p.fields.forEach(f=>rootIdentifiers(f.type));
+    else if (p.kind==='tag' && p.number>=31) {
+      for (const b of startTags(p,cache)) highTags.add(b+':'+p.number);
+    }
+  }
+  for (const def of available) rootIdentifiers(def.type);
   const modules = Object.freeze([...new Set(available.map(d=>d.id.split('.')[0]))]);
 
   function resolve(ctx: MatchContext): MatchResult {
@@ -88,6 +102,10 @@ export function compileSchema(options: SchemaOptions = {}): CompiledSchema {
   const schema: CheckedSchema = {
     modules,
     acceptsStart(b) { return !!index[b]?.length; },
+    acceptsIdentifier(tag) {
+      const b=CLASS_NAMES.indexOf(tag.tagClass)*64+(tag.constructed?32:0)+Math.min(31,tag.tagNumber);
+      return !!index[b]?.length && (tag.tagNumber<31 || wildcard || highTags.has(b+':'+tag.tagNumber));
+    },
     [resolveChecked]: resolve,
     resolve(bytes) {
       const result = readElement(bytes,{mode:'der'});

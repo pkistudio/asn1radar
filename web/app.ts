@@ -182,7 +182,7 @@ function start(data:DocumentData,config:Preferences,action:Job['action']='scan')
     report=reply.report;
     options=config;
     results=undefined;
-    inspector=new Inspector();
+    inspector.dispose(); inspector=new Inspector();
     shell();
     el('announcer').textContent=t('スキャン完了、'+report.findings.length+' 件を表示','Scan complete, '+report.findings.length+' findings');
   };
@@ -242,7 +242,7 @@ async function handle(key:string) {
   if (key==='clear') {
     loadingId++;
     doc=undefined; report=undefined; results=undefined; proposal=undefined;
-    options=defaults(); inspector=new Inspector();
+    options=defaults(); inspector.dispose(); inspector=new Inspector();
     shell();
     return;
   }
@@ -298,7 +298,11 @@ document.addEventListener('click',e=>{
   if (key) void handle(key).catch(error=>failure(errorText(error)));
   else if (target?.dataset.hit) results?.show(target.dataset.hit);
 });
-file.addEventListener('change',()=>{ if (file.files?.[0]) void load(file.files[0]); });
+file.addEventListener('change',()=>{
+  const chosen=file.files?.[0];
+  file.value='';
+  if (chosen) void load(chosen);
+});
 dialog.addEventListener('cancel',()=>{ dialog.replaceChildren(); });
 dialog.addEventListener('click',e=>{ if (e.target===dialog) {
   const rect=dialog.getBoundingClientRect();

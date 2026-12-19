@@ -71,7 +71,7 @@ test('known, unknown and zero gaps distinguish partial matches from normal split
   assert.equal(hits([...s.push(a),...s.gap(0n),...s.push(hex('020103'))])[0].end,8n);
   assert.equal(hits([...scan(a)]).length,0);
   assert.equal(hits([...scan(a,{partials:true})])[0].reasons[0],'TRUNCATED_EOF');
-  for(const data of ['30','30060201','30060201010202','3005'])
+  for(const data of ['30','30060201','30060201010202','3005','300602010100','30070201010c02ff','30080201010203007f'])
     assert.equal(hits([...scan(hex(data),{partials:true})]).length,0);
 });
 
