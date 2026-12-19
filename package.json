@@ -1,6 +1,6 @@
 {
   "name": "@pkistudio/asn1radar",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Discover, identify and inspect ASN.1 DER and BER structures in arbitrary binary streams, locally.",
   "private": true,
   "type": "module",
@@ -25,6 +25,7 @@
     "build:core": "tsc",
     "build:web": "node scripts/build-web.mjs",
     "build": "npm run build:core && npm run build:web",
+    "stage:release": "node scripts/stage-release.mjs",
     "test": "npm run build && npm run test:core",
     "test:browser": "playwright test",
     "verify": "npm run check && npm test && node scripts/audit-web.mjs",

@@ -1,0 +1,36 @@
+ASN.1 Radar v{{version}}　処理時間の比較用データ
+https://pkistudio.github.io/asn1radar/
+
+ZIP を展開し、ブラウザで「ファイルを開く」から 1 ファイルずつ読み込みます。
+設定は初期状態の DER、SEQUENCE と SET、組み込みの PKI 定義を使います。
+上部の Fast / Standard / Deep を切り替え、その都度 signedData を検索します。
+結果の一覧は、検索欄が空なら検出した他の構造や内部の要素も含みます。
+
+入力                      Fast  Standard  Deep    HEX または Base64 内の CMS 件数
+signed-pkcs7.pdf             0         1     1    署名済み PDF（PKCS#7）
+signed-cades.pdf             0         1     1    署名済み PDF（CAdES）
+random-4MiB.bin              0         0     0    疑似乱数
+sparse-4MiB.bin              0         2     2    疑似乱数に HEX と Base64 を各 1 件
+log-4MiB.txt                 0         2     2    人工ログに HEX と Base64 を各 1 件
+hex-heavy-4MiB.bin           0         0     4    前置データを含む HEX が 4 本
+base64-heavy-4MiB.bin        0         0     4    前置データを含む Base64 が 4 本
+many-cms-128.txt             0       128   128    同じ CMS を Base64 で 128 回収録
+
+4 MiB の HEX と Base64 の試料には文字列間にゼロバイトが入っています。
+テキストエディターで再保存すると入力バイト列が変わる場合があります。
+各文字列をデコードすると、先頭から 875 バイト後に CMS が始まります。
+
+timing.csv は比較のために収録した v0.2.0 の実測結果です。
+PDF は各モードで 36 回、それ以外は
+各 12 回、Linux の Chromium 156.0.8078.79 上で同じ Web Worker を使い、
+64 KiB ずつ読み込んで測定しました。medianMs は内部処理時間の中央値です。
+画面描画、ファイル選択やアプリの読み込み時間を含みません。処理時間は端末、
+ブラウザ、負荷によって変わります。detectedCMS は上の表に対応する件数です。
+
+データはすべてテスト用です。2 件の PDF には自己署名証明書を使用しています。
+入力はブラウザ内で処理されます。Radar は署名の有効性や信頼性を検証しません。
+SHA256SUMS.txt に各ファイルの SHA-256 を記載しています。
+
+Open one input file at a time, select DER and search for signedData. The table
+gives the expected number of encoded CMS objects per scan level. Timings depend
+on hardware and browser. These files are synthetic. No trust setup is needed.

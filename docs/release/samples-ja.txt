@@ -1,0 +1,61 @@
+ASN.1 Radar v{{version}}　サンプルの使い方
+https://pkistudio.github.io/asn1radar/
+
+■ 署名済み PDF を試す
+
+1. ZIP を展開し、上の URL をブラウザで開きます。インストールは不要です。
+2. 「ファイルを開く」で signed-pkcs7.pdf を選びます。ドラッグ＆ドロップも使えます。
+3. 既定の Standard / DER のまま「型・位置を検索」に signedData と入力します。
+4. 一覧の ContentInfo を選ぶと、詳細で署名データの構造を確認できます。
+   「デコードした範囲を保存」で取り出した .der は、reference/signed-pkcs7.p7s
+   と内容が一致します。
+5. signed-cades.pdf も同じ手順で確認できます。入力は 1 ファイルずつです。
+
+期待される結果
+  signed-pkcs7.pdf    adbe.pkcs7.detached   CMS 1 件    1,622 バイト
+  signed-cades.pdf    ETSI.CAdES.detached   CMS 1 件    1,544 バイト
+
+どちらも PDF の /Contents 内に HEX で格納されています。Standard と Deep で
+検出できます。Fast では HEX の中を調べません。reference/ にある .p7s は、
+PDF の予約領域の末尾にあるゼロ埋めを除いた CMS ContentInfo 全体です。
+抽出結果と比較したり、直接 Radar で開いて構造を確認したりできます。
+
+この 2 件はテスト用の自己署名証明書を使ったサンプルです。PDF ビューアーに
+信頼に関する警告が出ても、証明書を信頼済みに登録する必要はありません。
+Radar が調べるのは ASN.1 の構造です。PDF の改変や署名の有効性、証明書の
+信頼性は検証しません。入力ファイルの処理はブラウザ内で完結します。
+
+■ HEX と Base64 を試す
+
+encoded-fields.txt を開きます。「サンプル」→「HEX と Base64」でも同じデータを読めます。
+上部の探索レベルを切り替えると、同じ入力を再び調べます。
+
+  Fast       HEX と Base64 の文字列はデコードしません。
+  Standard   HEX の証明書（Certificate）と Base64 の証明書署名要求
+             （CertificationRequest）が見つかります。
+  Deep       さらに、別の Base64 データの先頭 3 バイトに続く
+             公開鍵情報（SubjectPublicKeyInfo）が見つかります。
+
+■ more/ にあるその他の試料
+
+  pki-sample.bin         初期表示と同じ 1 KiB の PKI 混在データです。
+  mixed.bin              1 MiB のバイナリに証明書と署名要求を埋め込んでいます。
+                         DEC 表示で開始位置はそれぞれ 131071 と 786431 です。
+  two-sequences.bin      「スキャン設定」で radar.asn1 を読み込んで「設定を適用」
+                         を押し、このファイルを開くと、位置 2 に Pair と Range の
+                         両候補が見つかります。
+  records.bin            12 件のレコードから「定義を推測」を試せます。
+  repeated-records.bin   「サンプル」→「繰り返し構造」と同じ入力です。
+  indefinite.ber         BER に切り替えると不定長の SEQUENCE を 2 段検出します。
+  truncated.ber          「サンプル」→「不定長と欠損」と同じ入力です。
+                         BER で「すべてのタグ」と「部分一致を含める」を選びます。
+
+SHA256SUMS.txt に各ファイルの SHA-256 を記載しています。
+操作ガイド　https://github.com/pkistudio/asn1radar/blob/v{{version}}/docs/guide.ja.md
+
+Open https://pkistudio.github.io/asn1radar/ and drop either PDF onto the page.
+Keep Standard and DER selected, then search for signedData. Save the decoded
+ContentInfo to compare with the corresponding reference/*.p7s. The PDFs use a
+self-signed test certificate. Radar does not verify signatures or trust.
+Try encoded-fields.txt and switch from Standard to Deep to find the additional
+public key information embedded after three prefix bytes.
