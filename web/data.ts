@@ -18,7 +18,9 @@ export function base64(text: string) {
   if (!s || !/^[A-Za-z0-9+/]*={0,2}$/.test(s) || s.length%4 === 1) throw new Error('INVALID_BASE64');
   let raw: string;
   try { raw = atob(s); } catch { throw new Error('INVALID_BASE64'); }
-  return Uint8Array.from(raw,c=>c.charCodeAt(0));
+  const out = new Uint8Array(raw.length);
+  for (let i=0;i<raw.length;i++) out[i]=raw.charCodeAt(i);
+  return out;
 }
 export function hexBytes(text: string) {
   const clean = text.trim().replace(/0x/gi,'').replace(/[\s,:-]/g,'');
@@ -38,21 +40,33 @@ export function decodeText(text: string, format: string) {
   const parts: BlobPart[] = [];
   if (format === 'HEX') parts.push(hexBytes(text));
   else if (format === 'PEM') {
-    const block = /-----BEGIN ([A-Za-z0-9 ._/-]+)-----\s*([A-Za-z0-9+/=\s]+?)\s*-----END \1-----/g;
-    let end = 0;
-    for (const match of text.matchAll(block)) {
-      if (text.slice(end,match.index).trim()) throw new Error('INVALID_PEM');
-      parts.push(base64(match[2]));
-      end = match.index! + match[0].length;
+    // Walk boundaries once, even if a block contains a long run of whitespace
+    // and its closing line is missing. A base64 payload cannot contain '-'.
+    const begin = /-----BEGIN ([A-Za-z0-9 #._/-]{1,128}?)-----/y;
+    const spaces = /\s*/y;
+    let pos = 0;
+    while (pos < text.length) {
+      spaces.lastIndex = pos;
+      spaces.exec(text);
+      if (spaces.lastIndex === text.length) break;
+      begin.lastIndex = spaces.lastIndex;
+      const match = begin.exec(text);
+      if (!match) throw new Error('INVALID_PEM');
+      const marker = '-----END '+match[1]+'-----';
+      const end = text.indexOf('-----',begin.lastIndex);
+      if (end < 0 || !text.startsWith(marker,end)) throw new Error('INVALID_PEM');
+      parts.push(base64(text.slice(begin.lastIndex,end)));
+      pos = end + marker.length;
     }
-    if (!parts.length || text.slice(end).trim()) throw new Error('INVALID_PEM');
+    if (!parts.length) throw new Error('INVALID_PEM');
   } else parts.push(base64(text));
   return {blob:new Blob(parts),format};
 }
 
 export async function localFile(file: File): Promise<DocumentData> {
   const head = await file.slice(0,96).text();
-  if (head.trimStart().startsWith('-----BEGIN ') && file.size <= 16*1024*1024) {
+  if (head.trimStart().startsWith('-----BEGIN ')) {
+    if (file.size > 16*1024*1024) throw new Error('TEXT_TOO_LARGE');
     return {name:file.name,...decodeText(await file.text(),'PEM')};
   }
   return {blob:file,name:file.name};

@@ -152,6 +152,13 @@ test('PEM file, Base64 text, safe value display, clearing and empty input',async
   await loadFile(page,pem,'a & b.crt');
   await expect(page.locator('.sample-tag')).toHaveText('PEM');
   expect((await download(page,'extract')).bytes.equals(cert)).toBeTruthy();
+  await paste(page,'-----BEGIN CERTIFICATE-----\n'+' '.repeat(8192)+'ABCD\n-----END REQUEST-----','PEM');
+  await expect(page.locator('#dialog-error')).toContainText('PEM');
+  await page.locator('#text-input').fill(' \n'+pem+'\r\n'+pem+'\t');
+  await act(page,'scan-text').click();
+  await expect(page.locator('.source strong')).toHaveText('貼り付けデータ');
+  await act(page,'export').click();
+  expect((await download(page,'source')).bytes.equals(Buffer.concat([cert,cert]))).toBeTruthy();
   await paste(page,csr.toString('base64'),'Base64');
   await expect(page.locator('.detail-name h2')).toHaveText('CertificationRequest');
   await loadFile(page,Buffer.from('30070c053c696d673e','hex'),'<img>.bin');
