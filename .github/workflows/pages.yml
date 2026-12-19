@@ -1,0 +1,89 @@
+name: Verify and publish ASN.1 Radar
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    outputs:
+      site_hash: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run verify
+      - name: Install Chromium for end-to-end tests
+        if: runner.os == 'Linux'
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: Test the Pages subpath and standalone HTML
+        if: runner.os == 'Linux'
+        run: |
+          npm run test:browser
+          npm run test:browser:offline
+      - name: Check deployment contents
+        if: runner.os == 'Linux'
+        id: digest
+        run: |
+          git diff --exit-code
+          echo "sha256=$(sha256sum site/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Upload only the verified static site
+        if: runner.os == 'Linux' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
+        with:
+          path: site
+
+  deploy:
+    name: Deploy and verify the public page
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+        id: deployment
+      - name: Compare the public HTML with the tested artifact
+        env:
+          SITE: ${{ steps.deployment.outputs.page_url }}
+          EXPECTED: ${{ needs.verify.outputs.site_hash }}
+        run: |
+          test -n "$EXPECTED"
+          for attempt in {1..20}; do
+            if curl --fail --silent --show-error --location --max-time 20 \
+              "${SITE%/}/?deployment=$GITHUB_SHA" -o published.html && \
+              echo "$EXPECTED  published.html" | sha256sum --check -; then
+              echo "Verified $SITE ($EXPECTED)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1

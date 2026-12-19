@@ -1,0 +1,10 @@
+RadarTest DEFINITIONS EXPLICIT TAGS ::= BEGIN
+  Pair ::= SEQUENCE { r INTEGER, s INTEGER }
+  Range ::= SEQUENCE { low INTEGER, high INTEGER }
+  Sample ::= SEQUENCE {
+    id INTEGER (0..255),
+    payload OCTET STRING (SIZE (1..16)),
+    verified BOOLEAN DEFAULT FALSE,
+    label [0] EXPLICIT UTF8String OPTIONAL
+  }
+END
