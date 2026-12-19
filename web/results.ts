@@ -1,9 +1,9 @@
 import type { Finding } from '../src/index.js';
 import type { ScanReport } from './protocol.js';
-import { action, confidence, el, esc, icon, offset, pretty, t, typeMark, typeName } from './ui.js';
+import { action, confidence, el, esc, icon, lengthOf, offset, origin, pretty, signedData, t, typeMark, typeName } from './ui.js';
 
 const perPage = 120;
-type Filter = 'all'|'typed'|'unknown'|'high'|'partial';
+type Filter = 'all'|'typed'|'unknown'|'high'|'partial'|'hex'|'base64';
 const confidenceValue = {high:3,medium:2,low:1};
 
 export class Results {
@@ -34,7 +34,8 @@ export class Results {
       if (!this.children.has(parent)) this.children.set(parent,[]);
       this.children.get(parent)!.push(f);
     }
-    this.active = report.findings.find(f=>f.candidates[0]?.confidence==='high') ??
+    this.active = report.findings.find(f=>f.decoded && signedData(f)) ??
+      report.findings.find(f=>f.candidates[0]?.confidence==='high') ??
       report.findings.find(f=>f.candidates.length) ?? this.roots[0];
     if (this.active) this.reveal(this.active);
   }
@@ -65,6 +66,10 @@ export class Results {
       ['high',t('確信度・高','High confidence'),findings.filter(f=>f.candidates[0]?.confidence==='high').length],
     ];
     if(partial) filters.push(['partial',t('部分一致','Partial'),partial]);
+    for (const encoding of ['hex','base64'] as const) {
+      const count=findings.filter(f=>f.decoded?.encoding===encoding).length;
+      if (count) filters.push([encoding,encoding==='hex'?'HEX':'Base64',count]);
+    }
     el('results').innerHTML =
       '<div class="panel-heading"><h2>'+t('検出結果','Findings')+' <span class="count">'+pretty(total)+'</span></h2>'+
       '<div class="result-tools"><label class="search">'+icon('search',16)+'<input id="query" type="search" maxlength="200" placeholder="'+
@@ -87,9 +92,11 @@ export class Results {
     if (this.filter==='typed'&&!f.candidates.length ||
       this.filter==='unknown'&&(f.candidates.length || f.status==='partial') ||
       this.filter==='high'&&f.candidates[0]?.confidence!=='high' ||
-      this.filter==='partial'&&f.status!=='partial') return false;
+      this.filter==='partial'&&f.status!=='partial' ||
+      (this.filter==='hex'||this.filter==='base64')&&f.decoded?.encoding!==this.filter) return false;
     if (!this.query) return true;
-    return [typeName(f),f.start.toString(),offset(f.start,true),...f.candidates.map(c=>c.name)]
+    return [typeName(f),origin(f),f.start.toString(),offset(f.start,true),...f.candidates.map(c=>c.name),
+      ...f.candidates.flatMap(c=>c.evidence.filter(e=>e.code==='CONTENT_TYPE').map(e=>'CMS '+e.detail))]
       .some(s=>s.toLowerCase().includes(this.query));
   }
   private list() {
@@ -100,7 +107,7 @@ export class Results {
       if (this.sort!=='offset' || this.direction===-1) entries.sort((a,b)=>{
         const value = this.sort==='confidence' ? score(a)-score(b) :
           this.sort==='type' ? typeName(a).localeCompare(typeName(b)) :
-          this.sort==='size' ? Number((a.end-a.start)-(b.end-b.start)) : Number(a.start-b.start);
+          this.sort==='size' ? Number(lengthOf(a)-lengthOf(b)) : Number(a.start-b.start);
         return this.direction*value;
       });
       this.rows=entries.map(f=>({f,depth:0}));
@@ -158,15 +165,17 @@ export class Results {
       const selected=f===this.active;
       const name=typeName(f), hasChildren=!this.flat && this.children.has(f.id);
       const expanded=this.expanded.has(f.id);
-      const title=esc(f.candidates.map(c=>c.name).join(' / ')||name);
+      const title=esc((f.candidates.map(c=>c.name).join(' / ')||name)+(f.decoded?' · '+origin(f):''));
+      const tag=f.decoded?'<small class="field-tag">'+origin(f)+'</small>':'';
+      const subtype=signedData(f)?'<span class="subtype">signedData</span>':'';
       const extra=f.candidates.length>1 ? '<small>+'+(f.candidates.length-1)+'</small>' : '';
       return '<tr data-hit="'+f.id+'" '+(selected?'class="active" aria-selected="true"':'')+'>'+
         '<td><div class="row-type" style="--depth:'+Math.min(4,depth)+'">'+
         (hasChildren?action('expand-'+f.id,expanded?'down':'right',expanded?t('折りたたむ','Collapse'):t('展開','Expand'),'twisty','',
           'aria-expanded="'+expanded+'"'):'<span class="twisty"></span>')+
         '<button class="hit-title" title="'+title+'" data-hit="'+f.id+'" '+(selected?'aria-current="true"':'')+'>'+
-        typeMark(f)+'<span class="typename">'+esc(name)+'</span>'+extra+'</button></div></td>'+
-        '<td class="mono">'+offset(f.start,this.hex)+'</td><td class="mono">'+pretty(f.end-f.start)+' <span>B</span></td>'+
+        typeMark(f)+'<span class="typename">'+esc(name)+subtype+'</span>'+extra+tag+'</button></div></td>'+
+        '<td class="mono">'+offset(f.start,this.hex)+'</td><td class="mono">'+pretty(lengthOf(f))+' <span>B</span></td>'+
         '<td>'+confidence(f)+'</td></tr>';
     }).join('');
     el('nothing').innerHTML=page.length ? '' : '<div class="empty">'+icon('search',26)+'<strong>'+

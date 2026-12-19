@@ -1,4 +1,15 @@
 export type Mode = 'der' | 'ber';
+export type ScanLevel = 'fast' | 'standard' | 'deep';
+export type TextEncoding = 'hex' | 'base64';
+/** The outer range is in the input. These offsets are bytes within one decoded field. */
+export interface DecodedRange {
+  encoding: TextEncoding;
+  fieldStart: bigint;
+  fieldEnd: bigint;
+  start: bigint;
+  end: bigint;
+  expectedEnd?: bigint;
+}
 export type Roots = 'sequence' | 'containers' | 'schema' | 'all';
 export type TagClass = 'universal' | 'application' | 'context' | 'private';
 export type Input = { kind: 'bytes'; bytes: Uint8Array } | { kind: 'gap'; missingBytes?: bigint };
@@ -24,6 +35,7 @@ export interface Identifier {
   constructed: boolean;
 }
 export interface Finding extends Range {
+  decoded?: DecodedRange;
   id: string;
   status: 'complete' | 'partial';
   expectedEnd?: bigint;
@@ -52,6 +64,14 @@ export interface Diagnostic {
 }
 export interface Summary {
   kind: 'summary';
+  discovery?: {
+    level: ScanLevel;
+    fields: Record<TextEncoding, number>;
+    decodedBytes: number;
+    hits: bigint;
+    partials: bigint;
+    skipped: number;
+  };
   bytesRead: bigint;
   hits: bigint;
   partials: bigint;
@@ -94,6 +114,9 @@ export interface ScanOptions extends ReadOptions {
   partials?: boolean;
   schema?: CompiledSchema;
   resolver?: (tlv: Uint8Array, at: Range) => TypeCandidate[];
+}
+export interface DiscoveryOptions extends ScanOptions {
+  level?: ScanLevel;
 }
 export interface Scanner {
   push(bytes: Uint8Array): IterableIterator<ScanEvent>;

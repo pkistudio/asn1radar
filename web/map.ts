@@ -1,5 +1,5 @@
 import type { Finding } from '../src/index.js';
-import { action, el, esc, icon, kind, offset, t, typeName } from './ui.js';
+import { action, el, esc, icon, kind, offset, origin, signedData, t, typeName } from './ui.js';
 import type { Kind } from './ui.js';
 
 const colors: Record<Kind,string> = {
@@ -196,13 +196,13 @@ export class ByteMap {
       const important=f===selected;
       if ((!f.candidates.length || kind(f)==='algorithm') && !important && sorted.some(g=>g.candidates.length)) continue;
       if (labels.length>=12) break;
-      const label=width<540 && kind(f)==='content' ? 'CMS' :
+      const label=signedData(f) ? 'CMS signedData' : width<540 && kind(f)==='content' ? 'CMS' :
         width<320 && kind(f)==='certificate' ? 'Cert' : shortName(f).slice(0,32);
       const labelWidth=c.measureText(label).width+16;
       const anchor=Math.max(0,Math.min(width-labelWidth,crop(f.start)));
       if (occupied.some(([start,end])=>anchor<end+6 && anchor+labelWidth+6>start)) continue;
       occupied.push([anchor,anchor+labelWidth]);
-      const title=typeName(f)+' ['+f.start+', '+f.end+')';
+      const title=(f.decoded?origin(f)+' · ':'')+typeName(f)+' ['+f.start+', '+f.end+')';
       labels.push('<button class="range-label" data-hit="'+f.id+'" title="'+esc(title)+'" style="left:'+anchor+'px;color:'+colors[kind(f)]+'"><i></i>'+esc(label)+'</button>');
     }
     el('ranges').innerHTML=labels.join('');

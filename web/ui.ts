@@ -1,9 +1,29 @@
 import { tagName } from '../src/index.js';
-import type { Finding } from '../src/index.js';
+import type { Finding, ScanLevel } from '../src/index.js';
 
 export let japanese = navigator.language.toLowerCase().startsWith('ja');
 export function toggleLanguage() { japanese = !japanese; }
 export function t(ja: string, en: string) { return japanese ? ja : en; }
+export function levels(): [ScanLevel,string,string][] {
+  return [
+    ['fast','Fast',t('バイナリのみを探索します。','Scan binary bytes only.')],
+    ['standard','Standard',t('バイナリに加え、先頭のタグと長さが合う HEX・Base64 も探索します。',
+      'Also scan HEX and Base64 fields that start with an ASN.1 header.')],
+    ['deep','Deep',t('デコード後の途中から始まる構造も探します。時間や誤検出が増える場合があります。',
+      'Also find structures inside decoded fields. This may be slower and produce more false positives.')],
+  ];
+}
+export function origin(f: Finding) {
+  return !f.decoded ? '' : f.decoded.encoding === 'hex' ? 'HEX' : 'Base64';
+}
+export function lengthOf(f: Finding) {
+  const range = f.decoded ?? f;
+  return range.end - range.start;
+}
+export function signedData(f: Finding) {
+  return f.candidates.some(c=>c.name==='PKI.ContentInfo' &&
+    c.evidence.some(e=>e.code==='CONTENT_TYPE' && e.detail.startsWith('signedData (')));
+}
 export const el = <T extends HTMLElement=HTMLElement>(id: string) => document.getElementById(id) as T;
 export function esc(value: unknown): string {
   return String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')

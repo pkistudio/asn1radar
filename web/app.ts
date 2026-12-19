@@ -1,6 +1,6 @@
 import { compileSchema, jsonReplacer } from '../src/index.js';
 import type { Finding, InferenceResult } from '../src/index.js';
-import { action, el, esc, icon, japanese, logo, pretty, size, t, toggleLanguage } from './ui.js';
+import { action, el, esc, icon, japanese, levels, logo, pretty, size, t, toggleLanguage } from './ui.js';
 import { decodeText, defaults, example, localFile } from './data.js';
 import type { DocumentData } from './data.js';
 import { close, dialogError, errorText, help, inferenceDialog, insertSource, modal, paste, readOptions, settingsDialog } from './dialogs.js';
@@ -68,11 +68,14 @@ function shell() {
     '<div class="menu-wrap">'+action('samples','sample',examples,'btn',examples+icon('down',14),menuAttrs)+
     '<div class="menu" id="samples" hidden>'+
     menuButton('demo-pki',t('PKI 混在データ','Mixed PKI data'),'Certificate, CSR, SPKI, CMS')+
+    menuButton('demo-encoded',t('HEX と Base64','HEX and Base64'),t('Deep でデータ途中の SPKI も検出','Deep also finds an embedded SPKI'))+
     menuButton('demo-pairs',t('2 つの SEQUENCE','Two sequences'),t('16 バイト・定義の曖昧性','16 bytes · ambiguous types'))+
     menuButton('demo-ber',t('不定長と欠損','Indefinite and truncated'),'BER · EOC · OCTET STRING')+
     menuButton('demo-unknown',t('繰り返し構造','Repeated records'),t('12 件の標本・定義の推測','12 samples · schema inference'))+
     '<p>'+t('サンプルに合わせて設定を切り替えます。','Each example uses its own settings.')+'</p></div></div></div>'+
-    '<div class="toolbar-group config-actions"><div class="segment" role="group" aria-label="'+t('符号化方式','Encoding rules')+'">'+
+    '<div class="scan-level"><div class="segment" role="group" aria-label="'+t('探索レベル','Scan level')+'">'+
+    levels().map(([id,label,hint])=>'<button data-action="level-'+id+'" aria-pressed="'+(options.level===id)+'" title="'+esc(hint)+'">'+label+'</button>').join('')+
+    '</div></div><div class="toolbar-group config-actions"><div class="segment" role="group" aria-label="'+t('符号化方式','Encoding rules')+'">'+
     ['der','ber'].map(mode=>'<button data-action="mode-'+mode+'" aria-pressed="'+(mode===options.mode)+'">'+mode.toUpperCase()+'</button>').join('')+'</div>'+
     action('settings','settings',settings,'btn',settings+(options.sources.length?'<i class="enabled"></i>':''))+
     '<i class="sep"></i><div class="menu-wrap">'+action('export','download',exportLabel,'btn',exportLabel+icon('down',14),menuAttrs+(!report?' disabled':''))+
@@ -234,8 +237,14 @@ async function handle(key:string) {
     if (mode!==options.mode) setOptions({...options,mode});
     return;
   }
+  if (key.startsWith('level-')) {
+    const level=levels().find(([id])=>key==='level-'+id)?.[0];
+    if (level && level!==options.level) setOptions({...options,level});
+    return;
+  }
   if (key.startsWith('demo-')) {
     const demo=example(key.slice(5));
+    if (key==='demo-encoded') demo.options.level=options.level;
     start(demo.data,demo.options);
     return;
   }
@@ -275,10 +284,11 @@ async function handle(key:string) {
   if (!f) return;
   if (key==='focus') map.focus(f);
   if (key==='extract' && f.status==='complete') {
-    save(inspector.file(),[f.segment,f.start,f.end].join('-')+'.'+(f.der==='nonDer'||f.mode==='ber'&&f.der!=='validated'?'ber':'der'));
+    save(await inspector.file(),[f.segment,f.start,f.end,f.decoded?.encoding].filter(x=>x!==undefined).join('-')+'.'+
+      (f.der==='nonDer'||f.mode==='ber'&&f.der!=='validated'?'ber':'der'));
   }
   if (key==='copy') {
-    const text=hexText(new Uint8Array(await inspector.file().arrayBuffer()));
+    const text=hexText(await inspector.bytes());
     try {
       await navigator.clipboard.writeText(text);
       notify(t('16進数をコピーしました','Hex copied'));

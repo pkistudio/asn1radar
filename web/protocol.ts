@@ -1,5 +1,6 @@
-import type { Finding, Summary, Diagnostic, Relation, Source, Mode, Roots, InferenceResult } from '../src/index.js';
+import type { Finding, Summary, Diagnostic, Relation, Source, Mode, Roots, ScanLevel, InferenceResult } from '../src/index.js';
 export interface Preferences {
+  level: ScanLevel;
   mode: Mode;
   roots: Roots;
   profile: boolean;

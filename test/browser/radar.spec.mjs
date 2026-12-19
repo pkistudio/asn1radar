@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { cert, csr, makeInput } from '../fixtures/mixed.mjs';
+import { content, pdfLike, pdfPrefix } from '../fixtures/encoded.mjs';
 const core=createRequire(import.meta.url)('@pkistudio/dereditor/core');
 const act=(p,k)=>p.locator('[data-action="'+k+'"]').first();
 async function loaded(page) {
@@ -31,6 +32,111 @@ async function loadFile(page,buffer,name='test.bin') {
   await expect(page.locator('.source strong')).toHaveText(name);
   await expect(page.locator('#working')).toBeHidden();
 }
+async function level(page,id) {
+  await act(page,'level-'+id).click();
+  await expect(act(page,'level-'+id)).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#working')).toBeHidden();
+}
+
+test('Standard finds padded CMS, Fast retains raw-only scanning, settings and exports agree',async({page,context})=>{
+  await loaded(page);
+  await context.setOffline(true);
+  await expect(act(page,'level-standard')).toHaveAttribute('aria-pressed','true');
+  await loadFile(page,pdfLike,'synthetic-contents.pdf');
+  await expect(page.locator('#rows .active')).toContainText('signedData');
+  await expect(page.locator('.source-range')).toContainText('HEX');
+  await expect(page.locator('.decoded-range')).toContainText(content.length+' B');
+  await expect(page.locator('#detail-body')).toContainText('1.2.840.113549.1.7.2');
+  await act(page,'radix').click();
+  const start=pdfPrefix.length,end=start+content.length*2;
+  await expect(page.locator('.source-range')).toContainText('['+start+', '+end+')');
+  await act(page,'focus').click();
+  await expect(page.locator('#zoom-value')).not.toHaveText('1×');
+  await act(page,'tab-tree').click();
+  await expect(page.locator('.nodes')).toContainText('signedData');
+  await act(page,'tab-hex').click();
+  await expect(page.locator('.hexdump')).toContainText('30 23 06 09');
+  const file=await download(page,'extract');
+  expect(file.name).toBe('0-'+start+'-'+end+'-hex.der');
+  expect(file.bytes.equals(content)).toBeTruthy();
+  await act(page,'export').click();
+  expect((await download(page,'source')).bytes.equals(pdfLike)).toBeTruthy();
+  await act(page,'export').click();
+  const metadata=(await download(page,'report-json')).bytes.toString();
+  expect(metadata).not.toMatch(/"bytes":|"samples"|synthetic-contents|302306092a8648/i);
+  const report=JSON.parse(metadata);
+  expect(report.summary.discovery.level).toBe('standard');
+  expect(report.findings.find(f=>f.start===String(start)&&f.decoded).decoded).toMatchObject({
+    encoding:'hex',start:'0',end:String(content.length),fieldStart:String(start),fieldEnd:String(end+256),
+  });
+  await level(page,'fast');
+  await expect(page.locator('#rows')).not.toContainText('signedData');
+  await expect(page.locator('.field-tag')).toHaveCount(0);
+  await act(page,'settings').click();
+  await expect(page.locator('input[value="fast"]')).toBeChecked();
+  await page.locator('input[value="deep"]').check();
+  await act(page,'apply').click();
+  await expect(act(page,'level-deep')).toHaveAttribute('aria-pressed','true');
+  await page.locator('#query').fill('signedData');
+  await expect(page.locator('#rows tr')).toHaveCount(1);
+  await act(page,'settings').click();
+  await act(page,'defaults').click();
+  await expect(page.locator('input[value="standard"]')).toBeChecked();
+  await act(page,'apply').click();
+  await expect(act(page,'level-standard')).toHaveAttribute('aria-pressed','true');
+});
+
+test('Deep projects a bit-aligned Base64 subrange across a chunk and preserves the original file',async({page})=>{
+  await loaded(page);
+  const data=Buffer.concat([Buffer.of(0x89,0xab),cert,Buffer.of(0xff)]);
+  const wrapped=data.toString('base64').match(/.{1,64}/g).join('\r\n');
+  const file=Buffer.concat([Buffer.alloc(65535),Buffer.from(wrapped)]);
+  await loadFile(page,file,'packet.txt');
+  await expect(page.locator('.source-range')).toHaveCount(0);
+  await level(page,'deep');
+  await expect(page.locator('.source-range')).toContainText('Base64');
+  await expect(page.locator('.decoded-range')).toContainText('0x0002');
+  await page.locator('#filter').selectOption('base64');
+  await expect(page.locator('#rows .field-tag').first()).toHaveText('Base64');
+  await page.locator('#query').fill('certificate');
+  await expect(page.locator('.detail-name h2')).toHaveText('Certificate');
+  expect((await download(page,'extract')).bytes.equals(cert)).toBeTruthy();
+  await act(page,'export').click();
+  const events=(await download(page,'report-ndjson')).bytes.toString().trim().split('\n').map(s=>JSON.parse(s));
+  const hit=events.find(e=>e.finding?.candidates[0]?.name==='PKI.Certificate').finding;
+  expect(hit.start).toBe('65537');
+  expect(hit.decoded).toMatchObject({encoding:'base64',fieldStart:'65535',start:'2',end:String(cert.length+2)});
+  expect(events.at(-1).discovery).toMatchObject({level:'deep',fields:{base64:1}});
+  await act(page,'export').click();
+  expect((await download(page,'source')).bytes.equals(file)).toBeTruthy();
+  await act(page,'mode-ber').click();
+  await expect(act(page,'mode-ber')).toHaveAttribute('aria-pressed','true');
+  await expect(act(page,'level-deep')).toHaveAttribute('aria-pressed','true');
+});
+
+test('sample shows both encodings and mixed PEM files retain binary input',async({page})=>{
+  await loaded(page);
+  await demo(page,'encoded');
+  await expect(page.locator('#rows .field-tag')).toHaveText(['HEX','Base64']);
+  await level(page,'deep');
+  await expect(page.locator('#rows .field-tag')).toHaveText(['HEX','Base64','Base64']);
+  await expect(page.locator('#rows')).toContainText('SubjectPublicKeyInfo');
+  await level(page,'fast');
+  await expect(page.locator('.field-tag')).toHaveCount(0);
+  await level(page,'standard');
+  await paste(page,'試料 <'+cert.toString('hex')+'> "'+csr.toString('base64')+'"','UTF-8');
+  await expect(page.locator('.source strong')).toHaveText('貼り付けデータ');
+  await expect(page.locator('#rows .field-tag')).toHaveText(['HEX','Base64']);
+  await expect(page.locator('.source-range')).toContainText('0x0008');
+  const pem=Buffer.from('-----BEGIN CERTIFICATE-----\n'+cert.toString('base64')+'\n-----END CERTIFICATE-----\n');
+  const mixed=Buffer.concat([pem,csr]);
+  await loadFile(page,mixed,'mixed.pem');
+  await expect(page.locator('#rows')).toContainText('CertificationRequest');
+  await expect(page.locator('.source-range')).toContainText('Base64');
+  await act(page,'export').click();
+  expect((await download(page,'source')).bytes.equals(mixed)).toBeTruthy();
+});
+
 test('subpath, zero external requests, offline rescan, no web storage and private metadata',async({page,context})=>{
   const requests=[],violations=[],errors=[];
   context.on('request',request=>requests.push(request.url()));

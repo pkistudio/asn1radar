@@ -87,7 +87,13 @@ class StreamScanner implements Scanner {
       for (let i = 0; i < node.children.length; i++) {
         const child = node.children[i], s = start + child.start, e = start + child.end;
         const childPath = path + '[' + i + ']';
-        if (e === this.pos || this.seen.get(s) === e) {
+        // At a shared end the child may still be pending. A wrapper excluded
+        // by the root filter (e.g. CMS [0] EXPLICIT) cannot become a hit,
+        // so continue through it to the first reportable descendants.
+        const {roots,schema} = this.config;
+        const pending = e === this.pos && accepts(roots, this.ring.at(s), schema) &&
+          (roots !== 'schema' || schema?.acceptsIdentifier?.(child) !== false);
+        if (pending || this.seen.get(s) === e) {
           this.links.push({ parentId, start: s, end: e, path: childPath });
         } else if (child.children.length) stack.push([child, childPath]);
       }
