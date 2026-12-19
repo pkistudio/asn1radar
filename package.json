@@ -15,6 +15,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./resolver": {
+      "types": "./dist/adapters/resolver.d.ts",
+      "import": "./dist/adapters/resolver.js"
+    },
     "./sifter": {
       "types": "./dist/adapters/sifter.d.ts",
       "import": "./dist/adapters/sifter.js"
@@ -47,6 +51,6 @@
     "typescript": "5.9.3"
   },
   "optionalDependencies": {
-    "@pkistudio/asn1defsifter": "0.1.5"
+    "@pkistudio/asn1resolver": "0.1.3"
   }
 }
