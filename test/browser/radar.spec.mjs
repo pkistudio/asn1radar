@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { cert, csr, makeInput } from '../fixtures/mixed.mjs';
 import { content, pdfLike, pdfPrefix } from '../fixtures/encoded.mjs';
+import { signedPDF } from '../fixtures/pdf.mjs';
 const core=createRequire(import.meta.url)('@pkistudio/dereditor/core');
 const act=(p,k)=>p.locator('[data-action="'+k+'"]').first();
 async function loaded(page) {
@@ -36,6 +37,27 @@ async function level(page,id) {
   await act(page,'level-'+id).click();
   await expect(act(page,'level-'+id)).toHaveAttribute('aria-pressed','true');
   await expect(page.locator('#working')).toBeHidden();
+}
+
+for (const kind of ['pkcs7','cades']) {
+  test('released PDF round-trip in all scan levels · '+kind,async({page,context})=>{
+    const {name,bytes,cms,start,end}=signedPDF(kind);
+    await loaded(page);
+    await context.setOffline(true);
+    await expect(act(page,'level-standard')).toHaveAttribute('aria-pressed','true');
+    await loadFile(page,bytes,name);
+    for (const mode of ['standard','fast','deep']) {
+      if (mode!=='standard') await level(page,mode);
+      await page.locator('#query').fill('signedData');
+      await expect(page.locator('#rows .subtype')).toHaveCount(mode==='fast'?0:1);
+      if (mode==='fast') continue;
+      await expect(page.locator('.detail-name h2')).toHaveText('ContentInfo');
+      await expect(page.locator('.source-range')).toContainText('HEX');
+      const file=await download(page,'extract');
+      expect(file.name).toBe('0-'+start+'-'+end+'-hex.der');
+      expect(file.bytes.equals(cms)).toBeTruthy();
+    }
+  });
 }
 
 test('Standard finds padded CMS, Fast retains raw-only scanning, settings and exports agree',async({page,context})=>{

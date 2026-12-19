@@ -12,7 +12,7 @@ export interface DocumentData {
   sample?: string;
   format?: string;
 }
-export const sampleSchema = () => ({name:'radar.asn1',text:__RADAR_SCHEMA__});
+export const sampleSchema = (text = __RADAR_SCHEMA__) => ({name:'radar.asn1',text});
 export function base64(text: string) {
   const s = text.replace(/\s/g,'');
   if (!s || !/^[A-Za-z0-9+/]*={0,2}$/.test(s) || s.length%4 === 1) throw new Error('INVALID_BASE64');
@@ -78,14 +78,15 @@ export async function localFile(file: File): Promise<DocumentData> {
   return {blob:file,name:file.name};
 }
 
-export function example(id: string): {data:DocumentData; options:Preferences} {
+// The offline bundle and the in-app menu use the same byte generator.
+export function example(id: string, fixtures = {cert:__CERT__,csr:__CSR__,schema:__RADAR_SCHEMA__}): {data:DocumentData; options:Preferences} {
   const options = defaults();
   const doc = (bytes: Uint8Array<ArrayBuffer>,name: string) => ({
     data:{blob:new Blob([bytes]),name,sample:id}, options,
   });
   if (id === 'pairs') {
     options.profile = false;
-    options.sources.push(sampleSchema());
+    options.sources.push(sampleSchema(fixtures.schema));
     return doc(hexBytes('aabb3006020101020103ff300302017f'),'two-sequences.bin');
   }
   if (id === 'ber') {
@@ -99,11 +100,11 @@ export function example(id: string): {data:DocumentData; options:Preferences} {
     for (let i=0; i<12; ++i) arr.push(48,6+i%2*3,2,1,i+1,4,1,65+i%2,...(i%2?[1,1,255]:[]),255,255);
     return doc(new Uint8Array(arr),'repeated-records.bin');
   }
-  const cert = base64(__CERT__), csr = base64(__CSR__);
+  const cert = base64(fixtures.cert), csr = base64(fixtures.csr);
   if (id === 'encoded') {
     const hex = [...cert].map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
     const wrapped = btoa(String.fromCharCode(0x89,0x01,0xff,...cert.subarray(103,147)));
-    const text = 'certificate=<'+hex+'>\nrequest="'+__CSR__+'"\npacket="'+wrapped+'"\n';
+    const text = 'certificate=<'+hex+'>\nrequest="'+fixtures.csr+'"\npacket="'+wrapped+'"\n';
     return doc(new TextEncoder().encode(text),'encoded-fields.txt');
   }
   const input = new Uint8Array(1024);

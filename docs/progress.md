@@ -1,4 +1,4 @@
-# ASN.1 Radar v0.2.0 の実装範囲と試験
+# ASN.1 Radar の実装範囲と試験
 
 2026 年 12 月 20 日（日本時間）　[操作ガイド](guide.ja.md) · [ビルドと API](../README.md) · [自動試験の履歴](https://github.com/pkistudio/asn1radar/actions/workflows/pages.yml)
 
@@ -29,7 +29,11 @@
 | adbe.pkcs7.detached | 77,720 B | `[72238,75482)` | 1,622 B | 0 / 1 / 1 |
 | ETSI.CAdES.detached | 77,579 B | `[72331,75419)` | 1,544 B | 0 / 1 / 1 |
 
-いずれも Standard と Deep で比較対象に一致しました。実際の PDF を使った確認はリリース時の手元の試験です。リポジトリには署名鍵やこの PDF を含めていません。判定は ContentInfo の構造と内容種別の OID に基づきます。PDF 自体の解析や署名の正当性の判定には対応していません。
+いずれも Standard と Deep で比較対象に一致しました。判定は ContentInfo の構造と内容種別の OID に基づきます。PDF 自体の解析や署名の正当性の判定には対応していません。
+
+## v0.2.1 からの配布試験
+
+[公開済みのテスト PDF 2 件](../test/fixtures/pdf/)を継続試験に使用します。署名用の秘密鍵は収録していません。[ブラウザ試験](../test/browser/radar.spec.mjs)で各 PDF の 3 モードの検索結果と取り出した CMS を確認し、[配布準備の試験](../test/release.test.mjs)でバージョン、実際の配布内容、ベンチマーク用入力の SHA-256 を確認します。配布と公開後の照合は [PKI Studio 共通のワークフロー](releases.ja.md)で行います。
 
 ## 判定を読む際の注意
 

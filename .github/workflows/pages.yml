@@ -6,21 +6,21 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: '再開する場合は現行の X.Y.Z を指定。空欄では Pages のみ更新'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 jobs:
-  verify:
-    name: Verify (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  windows:
+    name: Verify (windows-latest)
+    runs-on: windows-latest
     timeout-minutes: 15
-    outputs:
-      site_hash: ${{ steps.digest.outputs.sha256 }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -31,59 +31,66 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run verify
+      - run: git diff --exit-code
+
+  linux:
+    name: Verify (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      id: ${{ steps.upload.outputs.artifact-id }}
+      version: ${{ steps.stage.outputs.version }}
+      previous: ${{ steps.stage.outputs.previous }}
+      sha: ${{ steps.stage.outputs.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run verify
       - name: Install Chromium for end-to-end tests
-        if: runner.os == 'Linux'
         run: npx playwright install --with-deps --only-shell chromium
-      - name: Test the Pages subpath and standalone HTML
-        if: runner.os == 'Linux'
+      - name: Test the Pages subpath, PDF samples and offline HTML
         run: |
           npm run test:browser
           npm run test:browser:offline
-      - name: Check deployment contents
-        if: runner.os == 'Linux'
-        id: digest
+      - name: Stage the tested app, offline guide and public samples
+        id: stage
+        env:
+          RELEASE_BASE_SHA: ${{ github.event.before || github.event.pull_request.base.sha }}
         run: |
+          npm run stage:release
           git diff --exit-code
-          echo "sha256=$(sha256sum site/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - name: Upload only the verified static site
-        if: runner.os == 'Linux' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
+      - name: Pass only the staged data to the shared workflow
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          path: site
+          name: radar-input-${{ github.run_attempt }}
+          path: release-input/
+          retention-days: 7
+          if-no-files-found: error
 
-  deploy:
-    name: Deploy and verify the public page
-    needs: verify
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
+  publish:
+    name: PKI Studio
+    needs: [windows, linux]
+    # The called workflow limits PRs to read-only packaging. Only a deployment
+    # receives Pages/OIDC write access and only a release receives contents: write.
     permissions:
+      contents: write
       pages: write
       id-token: write
-      contents: read
-    concurrency:
-      group: github-pages
-      cancel-in-progress: false
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
-      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
-        id: deployment
-      - name: Compare the public HTML with the tested artifact
-        env:
-          SITE: ${{ steps.deployment.outputs.page_url }}
-          EXPECTED: ${{ needs.verify.outputs.site_hash }}
-        run: |
-          test -n "$EXPECTED"
-          for attempt in {1..20}; do
-            if curl --fail --silent --show-error --location --max-time 20 \
-              "${SITE%/}/?deployment=$GITHUB_SHA" -o published.html && \
-              echo "$EXPECTED  published.html" | sha256sum --check -; then
-              echo "Verified $SITE ($EXPECTED)" >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            sleep 5
-          done
-          exit 1
+    uses: pkistudio/managedrules/.github/workflows/pages-release.yml@e2ffdb93a1ebbdd2c17c2d7c496bb03b592f5755
+    with:
+      product: ASN1-Radar
+      standalone: true
+      tag-prefix: v
+      version: ${{ needs.linux.outputs.version }}
+      previous-version: ${{ needs.linux.outputs.previous }}
+      requested-version: ${{ inputs.release_version || '' }}
+      index-sha256: ${{ needs.linux.outputs.sha }}
+      artifact-id: ${{ needs.linux.outputs.id }}

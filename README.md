@@ -1,6 +1,6 @@
 # ASN.1 Radar
 
-[ブラウザで開く / Open ASN.1 Radar](https://pkistudio.github.io/asn1radar/) · [操作ガイド](docs/guide.ja.md) · [実装範囲と試験](docs/progress.md)
+[ブラウザで開く / Open ASN.1 Radar](https://pkistudio.github.io/asn1radar/) · [最新版のダウンロード](https://github.com/pkistudio/asn1radar/releases/latest) · [操作ガイド](docs/guide.ja.md) · [実装範囲と試験](docs/progress.md)
 
 ASN.1 Radar は、バイナリや埋め込まれた HEX・Base64 から DER・BER 構造を探す PKI Studio ファミリーのツールです。候補の位置、型、判定の根拠、曖昧さを確認し、デコード済みの ASN.1 を再符号化せずに保存できます。
 
@@ -14,6 +14,8 @@ A local DER and BER scanner. Choose **Fast** for raw bytes, **Standard** (defaul
 2. 「ファイルを開く」またはドロップで手元のファイルを読み込みます。「貼り付け」は HEX、PEM、Base64、混在テキストに対応します。
 3. 「判定根拠」「構造ツリー」「16進表示」を切り替えます。完全な候補は右側の保存ボタンで切り出し、[DerEditor](https://pkistudio.github.io/dereditor/) にファイルとして渡せます。
 4. BER 不定長は「BER」、独自の ASN.1 モジュールは「スキャン設定」から選択します。未知の構造は「定義を推測」で別途集計できます。
+
+[署名済み PDF（PKCS#7）](https://github.com/pkistudio/asn1radar/releases/latest/download/signed-pkcs7.pdf) · [署名済み PDF（CAdES）](https://github.com/pkistudio/asn1radar/releases/latest/download/signed-cades.pdf) · [サンプル一式](https://github.com/pkistudio/asn1radar/releases/latest/download/ASN1-Radar-samples.zip) · [オフライン版](https://github.com/pkistudio/asn1radar/releases/latest/download/ASN1-Radar-offline.zip)
 
 ### 探索レベル
 
@@ -51,6 +53,7 @@ npm run serve
 | `npm run verify` | 型検査、ビルド、上記試験、配布物と CSP の監査 |
 | `npm run test:browser` | ビルド済み画面を Playwright で試験。Linux のシステム Chromium または Playwright 付属 Chromium を利用 |
 | `npm run test:browser:offline` | 直接ファイルを開ける環境で、ネットワーク切断時の動作を確認 |
+| `npm run stage:release` | ビルド済み HTML と配布対象のガイド・サンプルを新規の `release-input/` に準備 |
 | `npm run test:roots` | Node.js 同梱の公開ルート証明書を生バイト、HEX、Base64 で照合 |
 | `npm run bench` / `npm run bench:long` | 固定 1 MiB 試料の比較 / 1 GiB の連続入力試験 |
 
@@ -125,9 +128,11 @@ for await (const event of scanStream(chunks(), { schema })) console.log(event);
 
 [`src/types.ts`](src/types.ts) に API の型と上限、[`docs/progress.md`](docs/progress.md) に実装の制限と試験を記載しています。
 
-## GitHub Pages
+## GitHub Pages とリリース
 
-[`pages.yml`](.github/workflows/pages.yml) は PR と `main` を Linux と Windows で検証します。Linux ではブラウザ、直接起動、オフラインの試験も行います。テスト済みの `site/` だけを `main` から GitHub Pages へ配信し、公開先の HTML を再取得して SHA-256 を照合します。Settings → Pages → Source は GitHub Actions を選択します。
+[`pages.yml`](.github/workflows/pages.yml) は Linux と Windows で試験し、PKI Studio 共通の公開処理を呼び出します。PR では配布物をプレビューできます。`main` の更新時には Pages を配信し、公開 HTML を再取得して SHA-256 を照合します。`package.json` のバージョンが上がった場合は、同じコミットのタグと GitHub Release を作成し、すべての配布物をダウンロードして確認します。
+
+[通常の更新、リリース、失敗時の再開手順](docs/releases.ja.md) · [実行履歴](https://github.com/pkistudio/asn1radar/actions/workflows/pages.yml)
 
 ## 関連プロジェクト
 
