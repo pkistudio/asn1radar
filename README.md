@@ -1,12 +1,12 @@
 # ASN.1 Radar
 
-[ブラウザで開く / Open ASN.1 Radar](https://pkistudio.github.io/asn1radar/) · [最新版のダウンロード](https://github.com/pkistudio/asn1radar/releases/latest) · [操作ガイド](docs/guide.ja.md) · [実装範囲と試験](docs/progress.md)
+[ブラウザで開く / Open ASN.1 Radar](https://pkistudio.github.io/asn1radar/) · [最新版のダウンロード](https://github.com/pkistudio/asn1radar/releases/latest) · [操作ガイド](docs/guide.ja.md) · [実装範囲と試験](docs/progress.md) · [npm](https://www.npmjs.com/package/@pkistudio/asn1radar) · [MIT](LICENSE)
 
 ASN.1 Radar は、バイナリや埋め込まれた HEX・Base64 から DER・BER 構造を探す PKI Studio ファミリーのツールです。候補の位置、型、判定の根拠、曖昧さを確認し、デコード済みの ASN.1 を再符号化せずに保存できます。
 
 A local DER and BER scanner. Choose **Fast** for raw bytes, **Standard** (default) to also search HEX and Base64 fields with a plausible leading ASN.1 header, or **Deep** to find structures inside decoded fields. Inspect source offsets, extracted bytes, relationships, types and evidence. The Japanese and English UI, fonts and worker are bundled into one HTML file. Identification does not verify signatures, certification paths, validity or revocation.
 
-![人工試料で証明書と署名要求を確認する日本語画面](docs/screenshot-ja.png)
+![人工試料で証明書と署名要求を確認する日本語画面](https://raw.githubusercontent.com/pkistudio/asn1radar/main/docs/screenshot-ja.png)
 
 ## ブラウザで使う
 
@@ -33,9 +33,21 @@ A local DER and BER scanner. Choose **Fast** for raw bytes, **Standard** (defaul
 
 **判定の範囲**　同じバイト列に複数の定義が適合する場合があります。スコアは候補を並べるための値です。署名、証明書チェーン、現在日時での有効性、失効状態は検証しません。暗号化や圧縮された内容を展開する機能はありません。
 
-## ローカルビルド
+## npm で CLI と API を使う
 
-Node.js 24 LTS と npm を使います。npm パッケージとしての公開は行っていません。
+Node.js 24 以降で使えます。ブラウザ版を使うだけならインストールは不要です。
+
+```sh
+npm install @pkistudio/asn1radar
+npx asn1radar --help
+npx asn1radar scan signed-pkcs7.pdf --profile pki --min-confidence medium
+```
+
+上の例は [署名済み PDF](https://github.com/pkistudio/asn1radar/releases/latest/download/signed-pkcs7.pdf) を作業フォルダに保存して実行します。出力中の `PKI.ContentInfo` と `signedData` が CMS の目印です。API は ESM と TypeScript 型定義を同梱しています。比較用の ASN.1 Resolver が不要な場合は、インストール時に `--omit=optional` を付けられます。
+
+## ソースからのローカルビルド
+
+リポジトリのルートで次を実行します。
 
 ```sh
 npm ci
@@ -51,6 +63,7 @@ npm run serve
 | `npm run build` | `dist/` の ESM・型宣言・CLI と `site/index.html` を生成 |
 | `npm test` | ビルドして API、適合試料、固定シード変異、CLI を試験 |
 | `npm run verify` | 型検査、ビルド、上記試験、配布物と CSP の監査 |
+| `npm run test:package` | ビルド後に npm 配布物の内容と新規インストール、CLI、API、任意依存の有無を検査 |
 | `npm run test:browser` | ビルド済み画面を Playwright で試験。Linux のシステム Chromium または Playwright 付属 Chromium を利用 |
 | `npm run test:browser:offline` | 直接ファイルを開ける環境で、ネットワーク切断時の動作を確認 |
 | `npm run stage:release` | ビルド済み HTML と配布対象のガイド・サンプルを新規の `release-input/` に準備 |
@@ -60,6 +73,8 @@ npm run serve
 CI 以外で Playwright の Chromium が必要な場合は `npx playwright install chromium` を実行します。実行パスは `CHROMIUM_PATH` でも指定できます。
 
 ## CLI
+
+以下はビルド済みのリポジトリでの例です。npm からインストールした場合は `node dist/cli.js` を `npx asn1radar` に置き換えてください。
 
 ```sh
 node --input-type=module -e "import {writeFileSync} from 'node:fs'; writeFileSync('sample.bin', Buffer.from('aabb3006020101020103ff300302017f','hex'), {flag:'wx'})"
@@ -86,7 +101,7 @@ node dist/cli.js --help
 ブラウザと CLI の探索には `discoverStream` を使います。既定の `level` は `standard` です。既存の `scan`、`scanStream`、`createScanner` と定義推測は生バイト専用です。
 
 ```js
-import { discoverStream, decodeFinding } from './dist/index.js';
+import { discoverStream, decodeFinding } from '@pkistudio/asn1radar';
 
 const bytes = new TextEncoder().encode('record="MAMCAQE="');
 for await (const event of discoverStream([{ kind: 'bytes', bytes }])) {
@@ -100,7 +115,7 @@ for await (const event of discoverStream([{ kind: 'bytes', bytes }])) {
 文字列を含む場合、同じ入力範囲の生バイトとデコード後の構造がそれぞれ候補になります。デコード後の検出は文字列の区切りで報告されるため、入力上の位置順とは限りません。再読み込みできない入力では `includeBytes: true` で各ヒットの TLV を受け取れます。
 
 ```js
-import { compileSchema, createScanner, scan, scanStream, jsonReplacer } from './dist/index.js';
+import { compileSchema, createScanner, scan, scanStream, jsonReplacer } from '@pkistudio/asn1radar';
 
 const schema = compileSchema({ profile: 'pki' });
 const bytes = Uint8Array.of(0xaa, 0x30, 3, 2, 1, 9);
@@ -130,9 +145,15 @@ for await (const event of scanStream(chunks(), { schema })) console.log(event);
 
 ## GitHub Pages とリリース
 
-[`pages.yml`](.github/workflows/pages.yml) は Linux と Windows で試験し、PKI Studio 共通の公開処理を呼び出します。PR では配布物をプレビューできます。`main` の更新時には Pages を配信し、公開 HTML を再取得して SHA-256 を照合します。`package.json` のバージョンが上がった場合は、同じコミットのタグと GitHub Release を作成し、すべての配布物をダウンロードして確認します。
+[`npm-publish.yml`](.github/workflows/npm-publish.yml) が [`pages.yml`](.github/workflows/pages.yml) を呼び出し、Windows と Linux の試験後に配布物を確認します。PR では検査だけを行います。`main` の更新時には Pages を配信し、公開 HTML の SHA-256 を照合します。
 
-[通常の更新、リリース、失敗時の再開手順](docs/releases.ja.md) · [実行履歴](https://github.com/pkistudio/asn1radar/actions/workflows/pages.yml)
+バージョンを上げると、同じコミットの GitHub Release を公開し、全ファイルを再取得して照合します。初回の 0.2.3 は管理者がリリースに添付された npm パッケージを公開します。次回以降は GitHub Actions が同じアーカイブを Trusted Publishing で npm に公開し、`latest` と SHA-512 を確認します。
+
+[公開・復旧手順](docs/releases.ja.md) · [実行履歴](https://github.com/pkistudio/asn1radar/actions/workflows/npm-publish.yml)
+
+## ライセンス
+
+ASN.1 Radar は [MIT License](LICENSE) で配布します。ブラウザ版のヘルプには本体と同梱素材のライセンスが入っています。
 
 ## 関連プロジェクト
 
@@ -142,7 +163,7 @@ for await (const event of scanStream(chunks(), { schema })) console.log(event);
 
 ### Node.js で型候補を比較する
 
-`npm ci` と `npm run build:core` の後、信頼できる定義と抽出済みの DER を使って比較できます。ブラウザ、CLI、標準の API は比較用パッケージを読み込みません。
+任意依存を含めてインストールすると、信頼できる定義と抽出済みの DER を使って比較できます。ブラウザ、CLI、標準の API は比較用パッケージを読み込みません。
 
 ```js
 import { createResolver } from '@pkistudio/asn1radar/resolver';

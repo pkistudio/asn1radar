@@ -45,6 +45,7 @@ async function render(name) {
   return (await text('docs/release/' + name)).replaceAll('{{version}}', version);
 }
 await put('site/index.html', html);
+await put('offline/LICENSE', await readFile('LICENSE'));
 await put('offline/guide.ja.md', await readFile('docs/guide.ja.md'));
 await put('offline/README-ja.txt', await render('offline-ja.txt'));
 await put('samples/README-ja.txt', await render('samples-ja.txt'));

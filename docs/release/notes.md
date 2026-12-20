@@ -1,12 +1,12 @@
-**ASN.1 Radar v{{version}}**　[操作ガイド](https://github.com/pkistudio/asn1radar/blob/v{{version}}/docs/guide.ja.md) · [CLI / API](https://github.com/pkistudio/asn1radar/blob/v{{version}}/README.md)
+**ASN.1 Radar v{{version}}**　[操作ガイド](https://github.com/pkistudio/asn1radar/blob/{{version}}/docs/guide.ja.md) · [CLI / API](https://github.com/pkistudio/asn1radar/blob/{{version}}/README.md)
 
-### v0.2.2 の変更
+### CLI と API
 
-- Node.js の任意の型比較機能を ASN.1 Definition Sifter から [ASN.1 Resolver 0.1.3](https://github.com/pkistudio/asn1resolver/releases/tag/0.1.3) に移行しました。旧ライブラリと、そこから参照していた ASN.1 Instance Builder、PkiStudioJS はインストールされません。
-- 新しい比較用 API は `@pkistudio/asn1radar/resolver` の `createResolver` です。従来の `createSifter` と `toSifterNode` は互換用の別名として残しました。比較時の候補や順位、点数が変わる場合があります。
-- ブラウザと CLI の探索、型判定、制約検査に変更はありません。既定の探索レベルは Standard です。
+- [`pkistudio-asn1radar-{{version}}.tgz`](https://github.com/pkistudio/asn1radar/releases/download/{{version}}/pkistudio-asn1radar-{{version}}.tgz) には Node.js 24 以降向けの CLI、ESM、TypeScript 型定義を収録しています。
+- ダウンロード後に `npm install ./pkistudio-asn1radar-{{version}}.tgz` でインストールできます。`npx asn1radar scan signed-pkcs7.pdf --profile pki` で下記の試料を調べられます。
+- ASN.1 Radar は [MIT ライセンス](https://github.com/pkistudio/asn1radar/blob/{{version}}/LICENSE) で配布します。ブラウザ版はインストール不要です。
 
-The optional Node.js comparison API now uses ASN.1 Resolver 0.1.3. The previous function names remain available as aliases. Comparison rankings may change. Browser and CLI scanning are unchanged.
+The npm archive includes the command-line scanner, ESM API and TypeScript declarations. It requires Node.js 24 or later. The browser and offline HTML work without Node.js.
 
 ### 使い方
 

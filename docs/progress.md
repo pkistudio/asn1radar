@@ -1,6 +1,6 @@
 # ASN.1 Radar の実装範囲と試験
 
-2026 年 12 月 20 日（日本時間）　[操作ガイド](guide.ja.md) · [ビルドと API](../README.md) · [自動試験の履歴](https://github.com/pkistudio/asn1radar/actions/workflows/pages.yml)
+2026 年 12 月 20 日（日本時間）　[操作ガイド](guide.ja.md) · [ビルドと API](../README.md) · [自動試験の履歴](https://github.com/pkistudio/asn1radar/actions/workflows/npm-publish.yml)
 
 ## 機能別の対応状況
 

@@ -28,7 +28,10 @@ const icon = require.resolve('@pkistudio/dereditor/pkistudio.ico');
 const css = (await file('web/style.css'))
   .replace('__INTER__',await binary(inter+'/files/inter-latin-wght-normal.woff2'))
   .replace('__MONO__',await binary(mono+'/files/ibm-plex-mono-latin-500-normal.woff2'));
-const notices = (await Promise.all([inter,mono,'node_modules/@pkistudio/dereditor'].map(p=>file(p+'/LICENSE')))).join('\n\n');
+const notices = (await Promise.all([
+  file('LICENSE'),
+  ...[inter,mono,'node_modules/@pkistudio/dereditor'].map(p=>file(p+'/LICENSE')),
+])).join('\n\n');
 if (/<\/script/i.test(script) || /<\/style/i.test(css)) throw new Error('Unexpected HTML delimiter');
 const html = (await file('web/index.html')).replace('__ICON__',await binary(icon))
   .replace('__HASH__',createHash('sha256').update(script).digest('base64'))
