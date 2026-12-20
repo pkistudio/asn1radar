@@ -24,6 +24,10 @@ test('stage the tested HTML, public samples and reference inputs without publish
   const html = await readFile('site/index.html');
   assert.deepEqual(await readdir(join(dest,'site')), ['index.html']);
   assert.deepEqual(await load('site/index.html'),html);
+  assert.deepEqual(await load('offline/LICENSE'),await readFile('LICENSE'));
+  const notes = (await load('notes.md')).toString();
+  assert.ok(notes.includes('/blob/'+version+'/README.md'));
+  assert.ok(notes.includes('pkistudio-asn1radar-'+version+'.tgz'));
   assert.equal(await readFile(output,'utf8'), 'version='+version+'\nprevious=\nsha='+digest(html)+'\n');
   for (const file of ['offline/README-ja.txt','samples/README-ja.txt','benchmarks/README-ja.txt','notes.md']) {
     const text = (await load(file)).toString();

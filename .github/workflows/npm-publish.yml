@@ -1,0 +1,189 @@
+name: Pages, GitHub Release and npm
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing stable GitHub Release (X.Y.Z). Leave blank for the latest.
+        required: false
+        type: string
+      authentication:
+        description: Use npm Trusted Publishing for recovery
+        type: choice
+        required: true
+        default: trusted
+        options: [trusted]
+      confirmation:
+        description: Type NPM_RELEASE to retry npm publication only
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pkistudio-delivery-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  delivery:
+    name: Pages and release
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    # This is the upper bound for the called jobs. PRs only run read-only checks.
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      release_version: ''
+
+  recover:
+    name: Verify an existing release for npm recovery
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      github.repository == 'pkistudio/asn1radar'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      release-url: ${{ steps.release.outputs.url }}
+      npm-id: ${{ steps.npm.outputs.artifact-id }}
+      integrity: ${{ steps.npm.outputs.integrity }}
+      commit: ${{ steps.npm.outputs.commit }}
+    steps:
+      - name: Require confirmation and an existing stable GitHub Release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_VERSION: ${{ inputs.version }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          AUTHENTICATION: ${{ inputs.authentication }}
+        run: |
+          if [ "$CONFIRMATION" != "NPM_RELEASE" ] || [ "$AUTHENTICATION" != "trusted" ]; then
+            echo "Recovery requires NPM_RELEASE and Trusted Publishing." >&2
+            exit 1
+          fi
+          stable='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          args=()
+          if [ -n "$REQUESTED_VERSION" ]; then
+            [[ "$REQUESTED_VERSION" =~ $stable ]] || exit 1
+            args+=("$REQUESTED_VERSION")
+          fi
+          release="$(gh release view "${args[@]}" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isPrerelease,url)"
+          version="$(jq -er 'select(.isDraft == false and .isPrerelease == false) | .tagName' <<< "$release")"
+          url="$(jq -er .url <<< "$release")"
+          [[ "$version" =~ $stable ]]
+          [[ -z "$REQUESTED_VERSION" || "$REQUESTED_VERSION" == "$version" ]]
+          [[ "$url" == "https://github.com/$GITHUB_REPOSITORY/releases/tag/$version" ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the exact release tag
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/tags/${{ steps.release.outputs.version }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Verify package contents
+        id: package
+        run: |
+          npm ci
+          npm run verify
+          npx playwright install --with-deps --only-shell chromium
+          npm run test:browser
+          npm run test:browser:offline
+          npm run test:package
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "Package verification generated working-tree changes." >&2
+            git status --short >&2
+            exit 1
+          fi
+
+      - name: Preserve the tested release package
+        id: npm
+        uses: pkistudio/managedrules/actions/stage-npm@b75585e17d2d43f8e3ee515fa87e519f799f294f
+        with:
+          version: ${{ steps.release.outputs.version }}
+
+      - name: Compare the tested tarball with the public release before recovery
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          TESTED: ${{ steps.package.outputs.integrity }}
+          STAGED: ${{ steps.npm.outputs.integrity }}
+        run: |
+          test -n "$TESTED"
+          test "$TESTED" = "$STAGED"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION/pkistudio-asn1radar-$VERSION.tgz"
+          curl --fail --silent --show-error --location --proto '=https' "$url" -o "$RUNNER_TEMP/release.tgz"
+          test "$STAGED" = "sha512-$(openssl dgst -sha512 -binary "$RUNNER_TEMP/release.tgz" | openssl base64 -A)"
+
+  # npm requires an existing package before Trusted Publishing can be configured.
+  first-release:
+    name: Confirm the first npm archive for maintainer publication
+    needs: delivery
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      github.repository == 'pkistudio/asn1radar' && needs.delivery.outputs.version == '0.2.3' &&
+      needs.delivery.outputs.release-url != '' && needs.delivery.outputs.commit == github.sha
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: Confirm the public archive and record the manual first-publish step
+        env:
+          INTEGRITY: ${{ needs.delivery.outputs.integrity }}
+        run: |
+          file=pkistudio-asn1radar-0.2.3.tgz
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/0.2.3/$file"
+          curl --fail --silent --show-error --location --proto '=https' --retry 3 "$url" -o "$file"
+          test "$INTEGRITY" = "sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
+          {
+            echo "First release only. A maintainer must publish [$file]($url) to npm."
+            echo "Verified integrity: $INTEGRITY"
+            echo "[Instructions](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/releases.ja.md)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish and verify @pkistudio/asn1radar
+    needs: [delivery, recover]
+    # Exactly one prerequisite runs. Check it explicitly and respect cancellations.
+    if: >-
+      !cancelled() && github.repository == 'pkistudio/asn1radar' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && needs.delivery.result == 'success' &&
+        needs.delivery.outputs.release-url != '' && needs.delivery.outputs.commit == github.sha &&
+        needs.delivery.outputs.previous != '' && needs.delivery.outputs.version != '' &&
+        needs.delivery.outputs.previous != needs.delivery.outputs.version &&
+        needs.delivery.outputs.version != '0.2.3') ||
+       (github.event_name == 'workflow_dispatch' && needs.recover.result == 'success' &&
+        inputs.authentication == 'trusted' && inputs.confirmation == 'NPM_RELEASE'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@pkistudio/asn1radar
+    steps:
+      - name: Publish the verified artifact with Trusted Publishing
+        uses: pkistudio/managedrules/actions/publish-npm@b75585e17d2d43f8e3ee515fa87e519f799f294f
+        with:
+          artifact-id: ${{ needs.delivery.outputs.npm-id || needs.recover.outputs.npm-id }}
+          integrity: ${{ needs.delivery.outputs.integrity || needs.recover.outputs.integrity }}
+          commit: ${{ needs.delivery.outputs.commit || needs.recover.outputs.commit }}
+          version: ${{ needs.delivery.outputs.version || needs.recover.outputs.version }}
+          release-url: ${{ needs.delivery.outputs.release-url || needs.recover.outputs.release-url }}
+          previous: ${{ needs.delivery.outputs.previous || '' }}
+          confirmation: ${{ inputs.confirmation || '' }}

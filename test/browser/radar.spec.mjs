@@ -39,6 +39,17 @@ async function level(page,id) {
   await expect(page.locator('#working')).toBeHidden();
 }
 
+test('the Help dialog includes the release version and the MIT license offline', async ({page,context}) => {
+  await loaded(page);
+  await context.setOffline(true);
+  const {version} = JSON.parse(await readFile('package.json','utf8'));
+  await act(page,'help').click();
+  const section = page.locator('#dialog details').filter({hasText: 'バージョンとライセンス'});
+  await section.locator('summary').click();
+  await expect(section.locator('p')).toHaveText('ASN.1 Radar v'+version);
+  await expect(section.locator('pre')).toContainText((await readFile('LICENSE','utf8')).trim());
+});
+
 for (const kind of ['pkcs7','cades']) {
   test('released PDF round-trip in all scan levels · '+kind,async({page,context})=>{
     const {name,bytes,cms,start,end}=signedPDF(kind);

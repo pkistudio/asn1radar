@@ -1,10 +1,25 @@
-name: Verify and publish ASN.1 Radar
+name: ASN.1 Radar Pages and GitHub Release
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+  workflow_call:
+    inputs:
+      release_version:
+        description: Optional version for Pages and GitHub Release recovery
+        type: string
+        required: true
+    outputs:
+      version:
+        value: ${{ jobs.linux.outputs.version }}
+      previous:
+        value: ${{ jobs.linux.outputs.previous }}
+      release-url:
+        value: ${{ jobs.publish.outputs.release-url }}
+      npm-id:
+        value: ${{ jobs.linux.outputs.npm-id }}
+      integrity:
+        value: ${{ jobs.linux.outputs.integrity }}
+      commit:
+        value: ${{ jobs.linux.outputs.commit }}
   workflow_dispatch:
     inputs:
       release_version:
@@ -31,6 +46,7 @@ jobs:
           package-manager-cache: false
       - run: npm ci
       - run: npm run verify
+      - run: npm run test:package
       - run: git diff --exit-code
 
   linux:
@@ -42,6 +58,9 @@ jobs:
       version: ${{ steps.stage.outputs.version }}
       previous: ${{ steps.stage.outputs.previous }}
       sha: ${{ steps.stage.outputs.sha }}
+      npm-id: ${{ steps.npm.outputs.artifact-id }}
+      integrity: ${{ steps.npm.outputs.integrity }}
+      commit: ${{ steps.npm.outputs.commit }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -66,6 +85,22 @@ jobs:
         run: |
           npm run stage:release
           git diff --exit-code
+      - name: Install and exercise the release tarball
+        id: package
+        run: npm run test:package -- --stage
+      - name: Preserve the tested npm package
+        id: npm
+        uses: pkistudio/managedrules/actions/stage-npm@b75585e17d2d43f8e3ee515fa87e519f799f294f
+        with:
+          version: ${{ steps.stage.outputs.version }}
+      - name: Require identical GitHub and npm archives
+        env:
+          TESTED: ${{ steps.package.outputs.integrity }}
+          STAGED: ${{ steps.npm.outputs.integrity }}
+        run: |
+          test -n "$TESTED"
+          test "$TESTED" = "$STAGED"
+          git diff --exit-code
       - name: Pass only the staged data to the shared workflow
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -84,11 +119,11 @@ jobs:
       contents: write
       pages: write
       id-token: write
-    uses: pkistudio/managedrules/.github/workflows/pages-release.yml@e2ffdb93a1ebbdd2c17c2d7c496bb03b592f5755
+    uses: pkistudio/managedrules/.github/workflows/pages-release.yml@b75585e17d2d43f8e3ee515fa87e519f799f294f
     with:
       product: ASN1-Radar
       standalone: true
-      tag-prefix: v
+      tag-prefix: ''
       version: ${{ needs.linux.outputs.version }}
       previous-version: ${{ needs.linux.outputs.previous }}
       requested-version: ${{ inputs.release_version || '' }}

@@ -4,6 +4,9 @@ ZIP を展開して ASN1-Radar.html をブラウザで開きます。インス�
 ローカル HTML の起動が制限されている場合は公開ページをご利用ください。
 https://pkistudio.github.io/asn1radar/
 
+ASN.1 Radar のライセンスは同梱の LICENSE を参照してください。
+フォントとアイコンの利用条件は画面のヘルプに収録しています。
+
 ■ 署名済み PDF を試す
 「ファイルを開く」で samples/signed-pkcs7.pdf を選び、既定の Standard と DER で
 signedData を検索します。ContentInfo を選び「デコードした範囲を保存」を押すと、

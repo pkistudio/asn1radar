@@ -1,8 +1,23 @@
 {
   "name": "@pkistudio/asn1radar",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Discover, identify and inspect ASN.1 DER and BER structures in arbitrary binary streams, locally.",
-  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pkistudio/asn1radar.git"
+  },
+  "homepage": "https://pkistudio.github.io/asn1radar/",
+  "bugs": {
+    "url": "https://github.com/pkistudio/asn1radar/issues"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -38,7 +53,8 @@
     "test:browser:offline": "playwright test --config=playwright.file.config.mjs",
     "test:core": "node --test test/*.test.mjs",
     "bench:long": "npm run build:core && node bench/run.mjs --long",
-    "test:roots": "node scripts/test-roots.mjs"
+    "test:roots": "node scripts/test-roots.mjs",
+    "test:package": "node scripts/verify-package.mjs"
   },
   "devDependencies": {
     "@fontsource-variable/inter": "5.3.2",

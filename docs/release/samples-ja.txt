@@ -51,7 +51,7 @@ encoded-fields.txt を開きます。「サンプル」→「HEX と Base64」�
                          BER で「すべてのタグ」と「部分一致を含める」を選びます。
 
 SHA256SUMS.txt に各ファイルの SHA-256 を記載しています。
-操作ガイド　https://github.com/pkistudio/asn1radar/blob/v{{version}}/docs/guide.ja.md
+操作ガイド　https://github.com/pkistudio/asn1radar/blob/{{version}}/docs/guide.ja.md
 
 Open https://pkistudio.github.io/asn1radar/ and drop either PDF onto the page.
 Keep Standard and DER selected, then search for signedData. Save the decoded
